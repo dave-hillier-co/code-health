@@ -1,0 +1,17 @@
+schema_version: "1.0"
+name: trigger-health-audit
+description: "The reports skill loads on a request for a full written health check, phrased without the word report."
+tags: [trigger, positive]
+runs: 3
+execution:
+  prompt: "I need a complete health check of this codebase written up as pages I can share with the team."
+  model: claude-sonnet-5-5
+  max_turns: 6
+  timeout_seconds: 180
+graders:
+  - type: "tool_used"
+    name: "loads-the-reports-skill"
+    tool: "Skill"
+    input_match: "reports"
+    min: 1
+    arm: "with-only"

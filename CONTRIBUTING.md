@@ -139,7 +139,7 @@ A skill lives at `plugins/code-health/skills/<skill>/`, beside the skills of eve
 - `SKILL.md` has YAML frontmatter and at most 500 lines. Workflow, decision policy and commit discipline go in `SKILL.md`; guidelines and long explanations go in `references/`.
 - `name` equals the folder name.
 - `description` is required, at most 1024 characters, and says when to use the skill in the user's terms ("before refactoring", "code that is hard to change"), not what the CLI does. Trigger evals cover it.
-- `allowed-tools` is exactly one entry, the CLI of the tool the skill runs: `Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/<t>.mjs *)`. Never anything broader.
+- `allowed-tools` is the CLI of the tool the skill runs: `Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/<t>.mjs *)`. Never anything broader. A skill that runs several tools, such as `reports`, lists each CLI once, and its eval cases go in a folder named for the skill, `evals/<skill>/`.
 - `${CLAUDE_PLUGIN_ROOT}` is substituted in skill text but is not set in the environment of the commands the skill runs, so write the CLI path out in full in the skill text.
 - `references/` holds Markdown only. Link from `SKILL.md` with relative paths (`references/<file>.md`); the check fails on a link that does not resolve.
 - `references/red-flags.md` is generated. See below.

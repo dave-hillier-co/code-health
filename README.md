@@ -26,6 +26,7 @@ The plugin installs four tools together. Each tool is a CLI that prints facts an
 | `complexity` | Which functions are hard to understand, and where does the complexity come from? Cognitive and cyclomatic complexity, nesting, interface depth, and a check for CI that exits with 1 only on a regression. | `complexity` |
 | `locality` | Which code lives far from the code that uses it? Recommends moving, inlining or splitting, and makes moves as one move-only commit each. | `locality` |
 | `structure` | Which dependencies make change expensive? Import cycles with their smallest breaking sets, layer rules, dependencies from stable code onto volatile code, pairs that change together without an import between them, registration hubs, and the decoupling mechanisms already in use. | `structure`; `packaging`, whether the packages are the right ones |
+| all four | Every report at once, for a person to read or share. | `reports`, which stores what each page reads in the right order, renders every page with its judgements and leaves an index |
 
 It suits medium to large codebases in one repository: applications, modular monoliths and monorepos. It is a poor fit for a repository per microservice, where each repository is small and the coupling that matters crosses services. History-based findings need history, so every result that uses it grades its evidence as strong, moderate or weak.
 
@@ -44,7 +45,7 @@ Requires Node 22.13 or later (for unflagged `node:sqlite`) and git, with a full 
 
 ### Codex
 
-All eight skills can be packaged for Codex: `cochange`, `change-risk`, `abandonment`, `identities`, `complexity`, `locality`, `structure` and `packaging`. Each installs independently with the runtime of the tool it runs. Codex session effort and coupled-change completeness are unavailable: the transcript reader currently understands Claude Code sessions only. Git-based outcomes, static analyses and reports remain available; locality uses `measure change` and `report trends` as leading indicators rather than claiming an effort improvement.
+Eight skills can be packaged for Codex: `cochange`, `change-risk`, `abandonment`, `identities`, `complexity`, `locality`, `structure` and `packaging`. `reports` runs all four tools and is not packaged yet. Each installs independently with the runtime of the tool it runs. Codex session effort and coupled-change completeness are unavailable: the transcript reader currently understands Claude Code sessions only. Git-based outcomes, static analyses and reports remain available; locality uses `measure change` and `report trends` as leading indicators rather than claiming an effort improvement.
 
 From a checkout with development dependencies installed, generate the standalone skills from the current committed CLI bundles and shared instructions:
 
@@ -71,10 +72,11 @@ Ask Claude in the terms of the problem, and the matching skill runs the CLI:
 - "Is this `utils` folder worth keeping?"
 - "How do I break this import cycle?"
 - "How risky is this branch, and who should review it?"
+- "Generate all the code health reports"
 
 Each CLI can also be run directly, in a terminal or in CI, as `node <plugin folder>/dist/<tool>.mjs <command>`. It prints a table in a terminal and JSON with `--json` or when piped. `--help` lists the commands, `explain <rule>` describes a recommendation rule, and `config explain` prints the effective config and where each value came from.
 
-`<tool> report <kind>` renders an HTML or Markdown page for a person to read: the CLI computes and prints every number, and the agent writes only the judgement. The reports are `cochange report overview`, `hotspots`, `coupling`, `knowledge` and `change` (a pull request summary), `complexity report xray` and `complexity report trends` (code lines and cyclomatic complexity of the repository and its folders over sampled revisions, as charts), `structure report structure`, `locality report locality` and `locality report trends` (import distance of the repository and its folders over sampled revisions, as charts).
+`<tool> report <kind>` renders an HTML or Markdown page for a person to read: the CLI computes and prints every number, and the agent writes only the judgement. The reports are `cochange report overview`, `hotspots`, `coupling`, `knowledge` and `change` (a pull request summary), `complexity report xray` and `complexity report trends` (code lines and cyclomatic complexity of the repository and its folders over sampled revisions, as charts), `structure report structure`, `locality report locality` and `locality report trends` (import distance of the repository and its folders over sampled revisions, as charts). The `reports` skill writes all of them in one pass.
 
 ### Configuration
 

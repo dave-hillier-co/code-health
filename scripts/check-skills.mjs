@@ -12,7 +12,7 @@ export const MAX_SKILL_LINES = 500;
 /** The Agent Skills limit on a description. */
 export const MAX_DESCRIPTION_LENGTH = 1024;
 
-/** The one thing a skill may pre-approve: one of the plugin's bundled CLIs. */
+/** What a skill may pre-approve: the plugin's bundled CLIs, one entry per CLI. */
 export const allowedToolFor = (tool) => `Bash(node \${CLAUDE_PLUGIN_ROOT}/dist/${tool}.mjs *)`;
 
 /** Splits a SKILL.md into its parsed frontmatter and body. `frontmatter` is null when there is none or it is not YAML. */
@@ -40,8 +40,9 @@ function toolList(value) {
  *
  * - `SKILL.md` exists, is at most 500 lines, and has YAML frontmatter
  * - `name` equals the folder name; `description` is present and at most 1024 characters
- * - `allowed-tools` is exactly one of the plugin's CLIs, `Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/<tool>.mjs *)`,
- *   where `<tool>` is a package with a CLI source (`packages/<tool>/src/main.ts`)
+ * - `allowed-tools` lists only the plugin's CLIs, `Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/<tool>.mjs *)`,
+ *   where `<tool>` is a package with a CLI source (`packages/<tool>/src/main.ts`): at least one, each once.
+ *   A skill that runs more than one tool, such as `reports`, lists each
  * - `references/` holds only Markdown, includes the generated `red-flags.md`, and every
  *   `references/...` link in SKILL.md resolves
  *
@@ -76,8 +77,8 @@ export function checkSkills(root = defaultRoot) {
         problems.push(`${where}/SKILL.md: description is ${description.length} characters; the limit is ${MAX_DESCRIPTION_LENGTH}`);
       }
       const listed = toolList(frontmatter["allowed-tools"]);
-      if (listed.length !== 1 || !allowed.includes(listed[0])) {
-        problems.push(`${where}/SKILL.md: allowed-tools must be exactly one of ${allowed.join(", ") || allowedToolFor("<tool>")}`);
+      if (listed.length === 0 || !listed.every((tool) => allowed.includes(tool)) || new Set(listed).size !== listed.length) {
+        problems.push(`${where}/SKILL.md: allowed-tools must list only the plugin's CLIs, each once: ${allowed.join(", ") || allowedToolFor("<tool>")}`);
       }
     }
 

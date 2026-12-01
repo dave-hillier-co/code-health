@@ -10,6 +10,7 @@ The plugin is a suite of four tools. Each tool is a CLI that prints facts, with 
 | [complexity](#complexity) | Which functions are hard to understand, and where does the complexity come from? | `complexity` |
 | [structure](#structure) | Which dependencies make change expensive? | `structure`, `packaging` |
 | [locality](#locality) | Which code lives far from the code that uses it? | `locality` |
+| [all four](#every-report-at-once) | Every report at once, for a person to read or share. | `reports` |
 
 No tool needs another to run. They share one config file, `code-health.json`, and one cache, `.cache/code-health/`, and each reads the others' stored results when they exist. The `change-risk` skill passes `complexity diff` and `structure check` output to `cochange risk` as evidence, `cochange report overview` shows the top results of each tool, and the `structure` skill hands a misplaced symbol to the `locality` skill.
 
@@ -34,6 +35,7 @@ Ask Claude in the terms of the problem, and the matching skill runs its CLI:
 - "Is this `utils` folder worth keeping?"
 - "How do I break this import cycle?"
 - "How risky is this branch, and who should review it?"
+- "Generate all the code health reports"
 
 Each CLI can also be run directly, in a terminal or in CI, as `node <plugin folder>/dist/<tool>.mjs <command>`. It prints a table in a terminal and JSON with `--json` or when piped. `--help` lists every command and its options, `explain <rule>` describes a recommendation rule, and `config explain` prints the effective config and where each value came from.
 
@@ -125,6 +127,10 @@ The `locality` skill covers finding distant code, judging whether a folder such 
 | `report` | An HTML or Markdown page: `locality` (the top candidates with a dry-run move plan) or `trends` (import distance of the repository and its folders over sampled revisions). |
 
 The external tools that confirm a move (a language server, rope) are used when installed and never required.
+
+## Every report at once
+
+The `reports` skill writes every page in one pass. It first stores the results the pages read from each other (`complexity files`, `analyse` and `fixes`, `structure cycles` and `hidden`, `locality analyse`), then renders structure, locality, both trends pages, hotspots, coupling, knowledge, an X-Ray of the top hotspot and, on a branch with commits ahead of its base, the change summary, with the overview last so its first look draws on the rest. Each CLI still computes every number; the agent writes only the judgement slots. Pages, notes and an index go to `.cache/code-health/pages/<commit>/`, which git ignores, because untracked files would make the tree dirty and stop the pages reading each other's results. It needs a clean working tree and a full clone, and it never edits code.
 
 ## Languages
 

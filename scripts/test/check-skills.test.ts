@@ -48,6 +48,15 @@ test("allowed-tools may be written as a list", () => {
   expect(checkSkills(root).problems).toEqual([]);
 });
 
+test("a skill that runs several of the plugin's CLIs lists each once", () => {
+  skill("p", "all", good("p", "all").replace(/allowed-tools: .*/, `allowed-tools:\n  - ${allowedToolFor("p")}\n  - ${allowedToolFor("q")}`));
+  mkdirSync(join(root, "packages", "q", "src"), { recursive: true });
+  writeFileSync(join(root, "packages", "q", "src", "main.ts"), "");
+  expect(checkSkills(root).problems).toEqual([]);
+  skill("p", "twice", good("p", "twice").replace(/allowed-tools: .*/, `allowed-tools:\n  - ${allowedToolFor("p")}\n  - ${allowedToolFor("p")}`));
+  expect(checkSkills(root).problems).toEqual([expect.stringContaining("twice/SKILL.md: allowed-tools must list only the plugin's CLIs, each once")]);
+});
+
 test("SKILL.md over 500 lines is reported", () => {
   skill("p", "long", good("p", "long") + "line\n".repeat(500));
   expect(checkSkills(root).problems).toEqual([expect.stringContaining("limit is 500")]);
@@ -77,7 +86,7 @@ test("allowed-tools must be one of the plugin's CLIs and nothing broader", () =>
   skill("p", "absent", good("p", "absent").replace(/allowed-tools: .*\n/, ""));
   const problems = checkSkills(root).problems;
   expect(problems).toHaveLength(4);
-  expect(problems.every((p) => p.includes("allowed-tools must be exactly"))).toBe(true);
+  expect(problems.every((p) => p.includes("allowed-tools must list only the plugin's CLIs"))).toBe(true);
 });
 
 test("the generated red-flags reference must exist, and references hold Markdown only", () => {
