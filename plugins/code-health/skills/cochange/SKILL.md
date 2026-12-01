@@ -1,6 +1,7 @@
 ---
 name: cochange
 description: Use before changing a file ("what usually changes with this file?", "what else will I have to touch?", "is this a risky file to edit?"), when asked where change effort concentrates ("which code is hardest to change?", "where should we refactor first?", "hotspots", "churn", "code that changes every week"), when asked which files change together or why a change touches so many places ("hidden dependencies", "temporal coupling", "files in different folders that always change together"), and when asked whether a refactoring made later changes cheaper ("did moving these files help?", "change spread before and after"), and when asked whether change is more or less spread out than a year ago. Mines git history. Not for reviewing a branch's risk, who knows the code, or merging author identities, and it never edits code.
+argument-hint: "[file... | question]"
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs *)
 ---
 
@@ -9,6 +10,10 @@ allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs *)
 History shows how code is actually changed. A complex file nobody touches costs nothing. A complex file changed every week is where effort goes. Two files that always change together, in different folders, are a dependency the imports may not show. This skill reads git history through a CLI and decides what the numbers mean. The CLI computes facts. You supply judgement.
 
 It ranks where to look and never edits code. Refactoring itself is for the skills that edit.
+
+## Arguments
+
+Invoked as `/code-health:cochange <arguments>`, what follows the name arrives as `ARGUMENTS`. Files: run `brief` on them, as in Before a change. A question: choose the playbook from it. Nothing: ask what the user wants to know, or start with the hotspot review. Words that are none of these are the user's request in their own terms.
 
 ## Running the CLI
 

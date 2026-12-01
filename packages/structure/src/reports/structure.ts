@@ -1,6 +1,8 @@
 import { builtinOmissions } from "@code-health/cli-kit/builtin-excludes";
 import { droppedCounts } from "@code-health/cli-kit/dropped-files";
 import type { ReportKind } from "@code-health/cli-kit/report-command";
+import { shortlistPool } from "@code-health/cli-kit/report-shortlist";
+import { shortlistNotice, type Pool } from "@code-health/report/shortlist";
 import type { CommandContext, CommandOutput } from "@code-health/cli-kit/run-cli";
 import { runNotes } from "@code-health/cli-kit/run-notes";
 import { windowOptions } from "@code-health/cochange/window-options";
@@ -185,8 +187,36 @@ function projectFolderCyclesText(cycles: ProjectFolderCycles): string {
   return `${plural(cycles.count, "folder cycle")} lie${cycles.count === 1 ? "s" : ""} inside one C# project and ${cycles.count === 1 ? "is" : "are"} not in the table (structure.csharpFolderCycles is true). Largest: ${largest}.`;
 }
 
-function cycleBlocks(rows: readonly CycleRow[], projectFolderCycles: ProjectFolderCycles | undefined): { blocks: Block[]; slots: Slot[] } {
+function cycleBlocks(context: CommandContext, rows: readonly CycleRow[], projectFolderCycles: ProjectFolderCycles | undefined): { blocks: Block[]; slots: Slot[]; pool: Pool } {
   const shown = rows.slice(0, TOP_CYCLES);
+  // A cycle keeps its number in the full order, as the matrix labels it, wherever the shortlist puts it.
+  const rank = new Map(rows.map((row, i) => [row.id, i + 1]));
+  const { chosen, pool } = shortlistPool(
+    context,
+    {
+      id: "cycles",
+      title: "Import cycles with a judgement",
+      order: "nested last, then size, then changes touching two members",
+      command: "structure cycles --limit all",
+      max: TOP_CYCLES,
+      task:
+        "Shortlist the cycles that cost change effort: members that change together, a breaking set small enough to act on, or a cycle that blocks a layering or a move. Leave out cycles among test helpers, fixtures or generated code, nested folder cycles that only reflect a folder and its child, and small cycles whose members nobody changes.",
+      ref: (row) => row.id,
+      label: (row) => `cycle ${rank.get(row.id)} (${nameList(row.nodes, 2)})`,
+      values: (row) => ({
+        size: row.size,
+        nodes: nameList(row.nodes, NODES_PER_CYCLE),
+        edgesToBreak: row.breakingSet.length,
+        breakingSet: row.breakingSet.map((edge) => `${edge.from} -> ${edge.to}`).join("; "),
+        method: row.method,
+        coChangeAcross: row.coChangeAcross,
+        nested: yesNo(row.nested),
+        unblockedGain: row.unblockedGain,
+      }),
+    },
+    rows,
+  );
+  const judged = new Set(chosen.map((row) => row.id));
   const slots: Slot[] = [];
   const blocks: Block[] = [
     {
@@ -200,8 +230,8 @@ function cycleBlocks(rows: readonly CycleRow[], projectFolderCycles: ProjectFold
       total: rows.length,
       emptyText: "No import cycle at the default level.",
       rowIds: shown.map((_, i) => cycleId(i + 1)),
-      // The cycle's breaking set and judgement follow the table.
-      cellHrefs: shown.map((_, i): Record<string, string> => ({ modules: pageHref(judgementId(`cycle-${i + 1}`)) })),
+      // A shortlisted cycle's breaking set and judgement follow the table.
+      cellHrefs: shown.map((row, i): Record<string, string> => (judged.has(row.id) ? { modules: pageHref(judgementId(`cycle-${i + 1}`)) } : {})),
       seeAlso: [
         { href: reportHref("coupling"), text: "The coupling report lists the files that change together, which the changes touching two members of a cycle count." },
         ...(shown.some((row) => row.unblockedGain !== null) ? [{ href: reportHref("locality"), text: "The locality report lists the moves that resolving a cycle unblocks." }] : []),
@@ -226,12 +256,14 @@ function cycleBlocks(rows: readonly CycleRow[], projectFolderCycles: ProjectFold
       })),
     },
   ];
-  shown.forEach((row, i) => {
-    const id = `cycle-${i + 1}`;
-    const label = `cycle ${i + 1} (${nameList(row.nodes, 2)})`;
+  if (rows.length > 0) blocks.push(shortlistNotice(pool));
+  chosen.forEach((row) => {
+    const n = rank.get(row.id)!;
+    const id = `cycle-${n}`;
+    const label = `cycle ${n} (${nameList(row.nodes, 2)})`;
     blocks.push({
       type: "ranked-table",
-      caption: `Cycle ${i + 1}: the breaking set of ${plural(row.breakingSet.length, "edge")} (${row.method})`,
+      caption: `Cycle ${n}: the breaking set of ${plural(row.breakingSet.length, "edge")} (${row.method})`,
       numbered: false,
       columns: [
         { key: "edge", label: "Edge to break" },
@@ -259,7 +291,7 @@ function cycleBlocks(rows: readonly CycleRow[], projectFolderCycles: ProjectFold
     });
   });
   if (projectFolderCycles !== undefined) blocks.push({ type: "notice", level: "notice", text: projectFolderCyclesText(projectFolderCycles) });
-  return { blocks, slots };
+  return { blocks, slots, pool };
 }
 
 function layerBlocks(rows: readonly LayerViolation[], settings: StructureSettings): Block[] {
@@ -298,7 +330,7 @@ export function withEvidenceFloor(against: readonly UnstableDependency[], settin
   return { listed, belowFloor: belowFloor.length };
 }
 
-function stabilityBlocks(packageRows: readonly PackageRow[], allAgainst: readonly UnstableDependency[], settings: StructureSettings): { blocks: Block[]; slots: Slot[] } {
+function stabilityBlocks(context: CommandContext, packageRows: readonly PackageRow[], allAgainst: readonly UnstableDependency[], settings: StructureSettings): { blocks: Block[]; slots: Slot[]; pool: Pool } {
   const { listed: against, belowFloor } = withEvidenceFloor(allAgainst, settings);
   const floor = settings.packages.minExportedTypes;
   const unplaced = packageRows.filter((row) => row.abstractness !== null && (row.exportedTypes ?? 0) < floor).length;
@@ -309,6 +341,36 @@ function stabilityBlocks(packageRows: readonly PackageRow[], allAgainst: readonl
   );
   const points = measured.sort((a, b) => b.distance - a.distance || (a.name < b.name ? -1 : 1));
   const shown = against.slice(0, TOP_AGAINST);
+  // A dependency keeps its number in the full order wherever the shortlist puts it.
+  const rank = new Map(against.map((row, i) => [row.id, i + 1]));
+  const { chosen, pool } = shortlistPool(
+    context,
+    {
+      id: "against-stability",
+      title: "Dependencies against stability with a judgement",
+      order: "rows at or above a guideline first, then rows decided by change, then the margin, then file imports",
+      command: "structure stability --limit all",
+      max: TOP_AGAINST,
+      task:
+        "Shortlist the dependencies from stable code onto volatile code that cost change effort: the depended-on side keeps changing and forces changes on the dependant, many file imports cross it, or it blocks a layering. Leave out dependencies onto test helpers, fixtures or generated code, rows whose structural and change measures disagree with no change evidence behind them, and rows with too few revisions to say anything.",
+      ref: (row) => `${row.from}->${row.to}`,
+      label: (row) => `dependency ${rank.get(row.id)} (${row.from} → ${row.to})`,
+      values: (row) => ({
+        from: row.from,
+        to: row.to,
+        basis: row.basis,
+        aboveGuideline: yesNo(row.aboveGuideline),
+        fromRevisionsPerFile: round3(row.stability.from.change.revisionsPerFile),
+        toRevisionsPerFile: round3(row.stability.to.change.revisionsPerFile),
+        volatilityRatio: row.volatilityRatio,
+        fromInstability: row.stability.from.structural.instability === null ? null : round3(row.stability.from.structural.instability),
+        toInstability: row.stability.to.structural.instability === null ? null : round3(row.stability.to.structural.instability),
+        fileImports: row.fileEdges,
+        disagree: yesNo(row.disagree),
+      }),
+    },
+    against,
+  );
   const slots: Slot[] = [];
   const blocks: Block[] = [
     { type: "stability-chart", title: "Packages by instability and abstractness", zoneDistance: settings.packages.zoneDistance, zoneSource: "structure.packages.zoneDistance, a judgement call", points, maxPoints: TOP_PACKAGES, total: packageRows.length - unplaced, noun: "packages" },
@@ -340,9 +402,11 @@ function stabilityBlocks(packageRows: readonly PackageRow[], allAgainst: readonl
       }),
     },
   ];
-  shown.forEach((row, i) => {
-    const id = `against-${i + 1}`;
-    const label = `dependency ${i + 1} (${row.from} → ${row.to})`;
+  if (against.length > 0) blocks.push(shortlistNotice(pool));
+  chosen.forEach((row) => {
+    const n = rank.get(row.id)!;
+    const id = `against-${n}`;
+    const label = `dependency ${n} (${row.from} → ${row.to})`;
     blocks.push({ type: "judgement", slot: id });
     slots.push({
       id,
@@ -354,7 +418,7 @@ function stabilityBlocks(packageRows: readonly PackageRow[], allAgainst: readonl
     });
   });
   if (belowFloor > 0) blocks.push({ type: "notice", level: "notice", text: `${plural(belowFloor, "dependency", "dependencies")} onto a folder of fewer than ${settings.minTargetFiles} files ${belowFloor === 1 ? "is" : "are"} left out, because the figures of a one-file folder are the figures of one file (evidence floor structure.minTargetFiles, a judgement call). \`structure stability\` lists ${belowFloor === 1 ? "it" : "them"} after the others.` });
-  return { blocks, slots };
+  return { blocks, slots, pool };
 }
 
 /** A package is placed on the chart when it has instability and abstractness and exports enough types to place. */
@@ -502,7 +566,7 @@ function limitsOf(results: Results, settings: StructureSettings): string[] {
   const { evidence } = results.extra;
   return [
     "Guidelines order and label results. They are heuristics for investigation and decide nothing.",
-    `Each list shows up to ${TOP_CYCLES} cycles, ${TOP_AGAINST} dependencies against stability, ${results.layerViolations === null ? "" : `${TOP_LAYER_VIOLATIONS} layer violations, `}${TOP_HUBS} hubs and ${TOP_PACKAGES} packages in the stability table, and says how many it leaves out. The chart draws every package it places. The commands print the rest.`,
+    `Each table shows up to ${TOP_CYCLES} cycles, ${TOP_AGAINST} dependencies against stability, ${results.layerViolations === null ? "" : `${TOP_LAYER_VIOLATIONS} layer violations, `}${TOP_HUBS} hubs and ${TOP_PACKAGES} packages in the stability table, in the order its caption names, and says how many it leaves out. The cycles and dependencies with a judgement are the shortlisted ones. The chart draws every package it places. The commands print the rest.`,
     "Packages are counted from the manifests found. `structure cycles --level package` has a module for each package that holds production code in a supported language, and the chart places only those that also export enough types and have a dependency in or out.",
     "Cycles are found at the default level for each language, so a file cycle in Go or C# that stays inside one package or folder is not shown. `structure cycles --level` shows the other levels.",
     `Abstractness is measured for packages from the exported interfaces, abstract classes, classes and enums. A package that exports fewer than ${settings.packages.minExportedTypes} types (structure.packages.minExportedTypes) has too few for the abstract-to-concrete ratio to mean anything, so it is unplaced: left out of the chart, its table and its zone counts, and counted. Folders have no abstractness, so the chart is of packages and the dependencies against stability are between folders.`,
@@ -530,8 +594,8 @@ export const structure: ReportKind = {
     const settings = readSettings(context.config);
     const results = await gather(context, settings);
     const { evidence } = results.extra;
-    const cycle = cycleBlocks(results.cycles, results.extra.projectFolderCycles);
-    const dependency = stabilityBlocks(results.packages, results.against, settings);
+    const cycle = cycleBlocks(context, results.cycles, results.extra.projectFolderCycles);
+    const dependency = stabilityBlocks(context, results.packages, results.against, settings);
     const listedAgainst = withEvidenceFloor(results.against, settings).listed;
     const aboveGuideline = listedAgainst.filter((row) => row.aboveGuideline).length;
     const excluded = excludedCounts(results.extra.filtersApplied, droppedCounts(), builtinOmissions()).filter((e) => e.count > 0);
@@ -573,6 +637,8 @@ export const structure: ReportKind = {
       sections,
       limits: limitsOf(results, settings),
       slots: slotsOf([...cycle.slots, ...dependency.slots]),
+      // A list with no candidate has nothing to shortlist, so it offers no pool.
+      pools: [cycle.pool, dependency.pool].filter((pool) => pool.candidates.length > 0),
     });
   },
 };

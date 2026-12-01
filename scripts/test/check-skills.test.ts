@@ -18,6 +18,7 @@ const good = (plugin: string, skill: string) =>
     "---",
     `name: ${skill}`,
     "description: Use before refactoring, to see what usually changes together.",
+    'argument-hint: "[file...]"',
     `allowed-tools: ${allowedToolFor(plugin)}`,
     "---",
     "",
@@ -46,6 +47,25 @@ test("a skill that follows the conventions has no problems", () => {
 test("allowed-tools may be written as a list", () => {
   skill("p", "briefing", good("p", "briefing").replace(/allowed-tools: .*/, `allowed-tools:\n  - ${allowedToolFor("p")}`));
   expect(checkSkills(root).problems).toEqual([]);
+});
+
+test("a skill that runs several of the plugin's CLIs lists each once", () => {
+  skill("p", "all", good("p", "all").replace(/allowed-tools: .*/, `allowed-tools:\n  - ${allowedToolFor("p")}\n  - ${allowedToolFor("q")}`));
+  mkdirSync(join(root, "packages", "q", "src"), { recursive: true });
+  writeFileSync(join(root, "packages", "q", "src", "main.ts"), "");
+  expect(checkSkills(root).problems).toEqual([]);
+  skill("p", "twice", good("p", "twice").replace(/allowed-tools: .*/, `allowed-tools:\n  - ${allowedToolFor("p")}\n  - ${allowedToolFor("p")}`));
+  expect(checkSkills(root).problems).toEqual([expect.stringContaining("twice/SKILL.md: allowed-tools must list only the plugin's CLIs, each once")]);
+});
+
+test("a missing, long or multi-line argument hint is reported", () => {
+  skill("p", "none", good("p", "none").replace(/argument-hint: .*\n/, ""));
+  skill("p", "long", good("p", "long").replace(/argument-hint: .*/, `argument-hint: "${"x".repeat(81)}"`));
+  const problems = checkSkills(root).problems;
+  expect(problems).toEqual([
+    expect.stringContaining("long/SKILL.md: argument-hint is one line of at most 80"),
+    expect.stringContaining("none/SKILL.md: argument-hint is required"),
+  ]);
 });
 
 test("SKILL.md over 500 lines is reported", () => {
@@ -77,7 +97,7 @@ test("allowed-tools must be one of the plugin's CLIs and nothing broader", () =>
   skill("p", "absent", good("p", "absent").replace(/allowed-tools: .*\n/, ""));
   const problems = checkSkills(root).problems;
   expect(problems).toHaveLength(4);
-  expect(problems.every((p) => p.includes("allowed-tools must be exactly"))).toBe(true);
+  expect(problems.every((p) => p.includes("allowed-tools must list only the plugin's CLIs"))).toBe(true);
 });
 
 test("the generated red-flags reference must exist, and references hold Markdown only", () => {

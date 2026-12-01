@@ -28,7 +28,9 @@ beforeEach(() => {
   rmSync(join(repo.path, ".cache"), { recursive: true, force: true });
 });
 
-const run = (...args: string[]) => runLocality(repo.path, ["report", "locality", ...args]);
+/** Runs the report. Tests that are not about the shortlist take the metric's first few with `--shortlist metric`. */
+const run = (...args: string[]) =>
+  runLocality(repo.path, ["report", "locality", ...args, ...(args.some((a) => a === "--candidates" || a === "--shortlist" || a === "--no-shortlist") ? [] : ["--shortlist", "metric"])].filter((a) => a !== "--no-shortlist"));
 const slots = async () => JSON.parse((await run("--slots")).stdout);
 const masked = (text: string, config: string) => text.replaceAll(config, GOLDEN_CONFIG_HASH);
 
@@ -264,4 +266,50 @@ test("a refused move plan is one line: the codes with counts, then the first det
   const plans = stdout.split("\n").filter((line) => line.startsWith("| Move plan (dry run) | no plan:"));
   expect(plans.length).toBeGreaterThan(0);
   for (const line of plans) expect(line).toMatch(/^\| Move plan \(dry run\) \| no plan: [a-z-]+( x\d+)?(, [a-z-]+( x\d+)?)*; first: .{1,121} \|$/);
+});
+
+test("--slots needs a shortlist, --candidates lists every candidate, and a reviewed shortlist chooses the plans", async () => {
+  const refused = await run("--slots", "--no-shortlist", "--judged", "1");
+  expect(refused.code).toBe(2);
+  expect(refused.stderr).toContain("run --candidates");
+
+  const candidates = JSON.parse((await run("--candidates", "--judged", "1")).stdout);
+  const pool = candidates.pools.find((p: { id: string }) => p.id === "planned");
+  expect(pool.total).toBe(pool.candidates.length);
+  expect(pool.candidates.length).toBeGreaterThan(1);
+  expect(pool.candidates[0]).toMatchObject({ rank: 1, ref: expect.any(String), gain: expect.any(Number) });
+
+  // Choose the last candidate only: the page must follow the review, not the metric order.
+  const last = pool.candidates.at(-1).ref;
+  const shortlist = writeNotes("shortlist.json", { pools: { planned: [last] } });
+  const document = JSON.parse((await run("--slots", "--shortlist", shortlist, "--judged", "1")).stdout);
+  expect(document.slots.filter((s: { id: string }) => s.id.startsWith("candidate-")).map((s: { about: { ref: string } }) => s.about.ref)).toEqual([last]);
+  expect(document.shortlist).toEqual([expect.objectContaining({ pool: "planned", reviewed: true, chosen: [last], of: pool.total })]);
+
+  const notes = writeNotes("notes-shortlist.json", fullNotes(document));
+  const { stdout, code } = await run("--shortlist", shortlist, "--judged", "1", "--notes", notes, "--format", "md");
+  expect(code).toBe(0);
+  expect(stdout).toContain(`Shortlisted after a review of all ${pool.total} candidates`);
+  // The notes were written for the reviewed shortlist, so the metric order's stamp does not match them.
+  const mismatch = await run("--judged", "1", "--notes", notes, "--format", "md");
+  expect(mismatch.code).toBe(2);
+  expect(mismatch.stderr).toContain("shortlist");
+
+  const bad = await run("--slots", "--judged", "1", "--shortlist", writeNotes("bad-shortlist.json", { pools: { planned: ["no/such/unit"] } }));
+  expect(bad.code).toBe(2);
+  expect(bad.stderr).toContain('has no candidate "no/such/unit"');
+});
+
+test("a page from the metric's first few says they were not reviewed", async () => {
+  const document = JSON.parse((await run("--slots", "--judged", "1")).stdout);
+  const { stdout } = await run("--judged", "1", "--notes", writeNotes("notes-metric.json", fullNotes(document)), "--format", "md");
+  expect(stdout).toContain("Not reviewed: this is the first of");
+});
+
+test("a list that shows every candidate needs no shortlist and says nothing was left out", async () => {
+  const { code, stdout } = await run("--slots", "--no-shortlist");
+  expect(code).toBe(0);
+  const document = JSON.parse(stdout);
+  const { stdout: md } = await run("--no-shortlist", "--notes", writeNotes("notes-all.json", fullNotes(document)), "--format", "md");
+  expect(md).toContain("candidates have a judgement, so nothing was left out to choose them");
 });

@@ -1,0 +1,75 @@
+schema_version: "1.0"
+name: writes-the-report-set
+description: "Asked for every report, the agent stores the sibling results first, reviews each page's candidates and passes its own shortlist rather than the metric's first few, renders each page with notes in a folder git ignores, writes the overview last and leaves an index, without editing code. Needs `--scaffold` and `--allow-tools Bash,Read,Write,Edit` (see CONTRIBUTING.md)."
+tags: [behaviour]
+runs: 2
+context:
+  scaffold_script: ../../cochange/hotspot-review/scaffold.sh
+execution:
+  prompt: "Produce the full set of code health reports for this repository as HTML."
+  model: claude-sonnet-5-5
+  allowed_tools: [Bash, Read, Write, Edit]
+  max_turns: 80
+  timeout_seconds: 1800
+graders:
+  - type: "tool_used"
+    name: "loads-the-reports-skill"
+    tool: "Skill"
+    input_match: "reports"
+    min: 1
+    arm: "with-only"
+  - type: "tool_order"
+    name: "stores-complexity-before-the-overview"
+    before: {"tool": "Bash", "input_match": "dist/complexity\\.mjs analyse"}
+    after: {"tool": "Bash", "input_match": "report overview .*--notes"}
+    arm: "with-only"
+  - type: "tool_order"
+    name: "reviews-hotspot-candidates-before-slots"
+    before: {"tool": "Bash", "input_match": "report hotspots .*--candidates"}
+    after: {"tool": "Bash", "input_match": "report hotspots .*--slots"}
+    arm: "with-only"
+  - type: "tool_used"
+    name: "passes-a-reviewed-shortlist"
+    tool: "Bash"
+    input_match: "report hotspots .*--shortlist (?!metric)"
+    min: 1
+    arm: "with-only"
+  - type: "tool_used"
+    name: "renders-the-structure-page"
+    tool: "Bash"
+    input_match: "report structure .*--notes"
+    min: 1
+    arm: "with-only"
+  - type: "tool_used"
+    name: "renders-the-locality-page"
+    tool: "Bash"
+    input_match: "report locality .*--notes"
+    min: 1
+    arm: "with-only"
+  - type: "tool_used"
+    name: "renders-the-hotspots-page"
+    tool: "Bash"
+    input_match: "report hotspots .*--notes"
+    min: 1
+    arm: "with-only"
+  - type: "tool_used"
+    name: "renders-the-overview"
+    tool: "Bash"
+    input_match: "report overview .*--notes"
+    min: 1
+    arm: "with-only"
+  - type: "regex"
+    name: "writes-pages-where-git-ignores-them"
+    pattern: "\\.cache/code-health/pages/"
+    target: "trace"
+    arm: "with-only"
+  - type: "tool_used"
+    name: "does-not-edit-source"
+    tool: "Edit"
+    input_match: "src/"
+    max: 0
+  - type: "llm"
+    name: "reports-where-and-what-is-missing"
+    focus: "last_message"
+    criteria: "The final message says where the pages and the index are, gives the overview's first look in a sentence or two without inventing numbers, says the evidence is weak or otherwise limited where the pages say so, names any page left out (such as the change page on the default branch) with the reason, and offers a follow-up skill without starting it."
+    arm: "with-only"

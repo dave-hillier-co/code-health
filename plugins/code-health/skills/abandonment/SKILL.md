@@ -1,6 +1,7 @@
 ---
 name: abandonment
 description: Estimates how much of the codebase's knowledge would be lost when people leave, where that risk sits in code that matters, and who should pick it up first. Use for questions about knowledge loss, bus or truck factor, "what happens if someone leaves", onboarding priorities, who should review or pair to spread knowledge, "who knows this code", and code nobody on the team wrote. It models random turnover and reports files and components, and names the active developers who could pick them up.
+argument-hint: "[path...]"
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs *)
 ---
 
@@ -9,6 +10,10 @@ allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs *)
 Code whose authors have all left is costlier to change. Their assumptions are gone, reviewers lack context, and nobody remembers why it is the way it is. Turnover is normal, so the question is not whether knowledge will be lost but how much, where, and with what tail risk. This skill measures that across many random scenarios instead of reporting one bus-factor number. The CLI computes the facts. You say what they mean and what to do.
 
 The method is Rigby, Zhu, Donadelli and Mockus (ICSE 2016): a line is abandoned when its last author has left, a file when at least 90 percent of its lines are, and loss is simulated over many turnover scenarios. Definitions and guidelines: [references/method.md](references/method.md). Every command and field: [references/commands.md](references/commands.md).
+
+## Arguments
+
+Invoked as `/code-health:abandonment <arguments>`, what follows the name arrives as `ARGUMENTS`. Paths: run the workflow, then `successors` for those files. Nothing: the whole workflow over the repository. Words that are none of these are the user's request in their own terms.
 
 ## Settings
 

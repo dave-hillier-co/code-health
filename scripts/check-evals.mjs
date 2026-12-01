@@ -10,12 +10,16 @@ const defaultRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const readEvalPins = (root = defaultRoot) => JSON.parse(readFileSync(join(root, "shared", "evals.json"), "utf8"));
 
-/** The tool whose CLI a skill pre-approves (`dist/<tool>.mjs` in its `allowed-tools`), or null when it names none. */
-function toolOfSkill(skillDir) {
+/**
+ * The folder of eval cases a skill belongs to: the tool whose CLI it pre-approves (`dist/<tool>.mjs` in its
+ * `allowed-tools`), or the skill's own name when it pre-approves several tools or none.
+ */
+function evalGroupOfSkill(skillDir) {
   const file = join(skillDir, "SKILL.md");
-  if (!existsSync(file)) return null;
+  if (!existsSync(file)) return basename(skillDir);
   const allowed = splitFrontmatter(readFileSync(file, "utf8")).frontmatter?.["allowed-tools"];
-  return /\/dist\/([a-z0-9-]+)\.mjs/.exec(Array.isArray(allowed) ? allowed.join(" ") : String(allowed ?? ""))?.[1] ?? null;
+  const tools = new Set([...(Array.isArray(allowed) ? allowed.join(" ") : String(allowed ?? "")).matchAll(/\/dist\/([a-z0-9-]+)\.mjs/g)].map((m) => m[1]));
+  return tools.size === 1 ? [...tools][0] : basename(skillDir);
 }
 
 /**
@@ -28,7 +32,7 @@ function toolOfSkill(skillDir) {
  * - the case directory name equals `name`, and grader names are unique
  * - `execution.model` is the model pinned in `shared/evals.json`
  *
- * - every tool a skill runs has a folder of cases, with cases tagged `trigger` (the skill loads when it
+ * - every tool a skill runs has a folder of cases (a skill that runs several tools has one named for the skill), with cases tagged `trigger` (the skill loads when it
  *   should), `negative` (it stays out of the way or declines) and `behaviour` (what it does once loaded),
  *   as CONTRIBUTING.md asks
  *
@@ -56,7 +60,7 @@ export function checkEvals(root = defaultRoot) {
     const skillTools = new Set(
       skillDirectories(root)
         .filter((dir) => dir.startsWith(join(plugins, plugin, "skills")))
-        .map((dir) => toolOfSkill(dir) ?? basename(dir)),
+        .map(evalGroupOfSkill),
     );
     const groups = existsSync(evals) ? directories(evals) : [];
     for (const tool of [...skillTools].sort()) {

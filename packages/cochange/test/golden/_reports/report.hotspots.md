@@ -40,6 +40,8 @@ The map draws all 4 production code files at HEAD (26 lines), including 0 that n
 
 _Guidelines order and label the rows and decide nothing. Frequency percentile 50 (cochange.hotspotPercentile), ▲ marks a value above it._
 
+> **Notice:** All 1 candidate has a judgement, so nothing was left out to choose them.
+
 **Judgement: src/core/engine.ts, red flag or code smell**
 
 Verdict: none-applies. The file changes often and is deeply nested.
@@ -48,9 +50,9 @@ Verdict: none-applies. The file changes often and is deeply nested.
 
 Verdict: refactor. The file changes often and is deeply nested.
 
-## History of the top files
+## History of the shortlisted files
 
-**Complexity and size of the first friction files across their history (cochange trend). The direction compares the first sample with the last sample only: worsening is a rise of at least the guideline, improving a fall of at least the guideline, and a fall in the last step does not change it**
+**Complexity and size of the shortlisted friction files across their history (cochange trend). The direction compares the first sample with the last sample only: worsening is a rise of at least the guideline, improving a fall of at least the guideline, and a fall in the last step does not change it**
 
 | # | File | Revisions in history | Direction, first sample to last sample | Change in complexity, first sample to last sample (%) | Peak complexity | Lines at first sample | Lines at last sample |
 | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: |
@@ -86,10 +88,11 @@ _Guidelines order and label the rows and decide nothing. Cognitive 15 (complexit
 
 - Guidelines order and label results. They are heuristics for investigation and decide nothing.
 - The friction list is the files at or above the 50th percentile of change frequency (cochange.hotspotPercentile) that have a function above the cognitive complexity guideline (from the stored `complexity analyse` result). A percentile is a rank among the 4 files ranked, so it moves when files are added.
-- The friction list shows 1 of 1 files; the judgement covers the first 1 (cochange.hotspotJudged), the history table covers the first 1 (sparklines of the first 1) and the X-Ray the first 1.
+- The friction list table shows 1 of 1 files by hotspot score. The judgements cover the 1 shortlisted files (at most cochange.hotspotJudged), the history table the first 1 of them (sparklines of the first 1) and the X-Ray the first 1.
 - The Complexity column is the file's indentation complexity computed by this report; `complexity files` stores the same figure for this commit.
 - Revisions count every commit that touched the file in the window. Landed changes count the merged changes (a pull request, or a commit on the main line) that touched it, so they are fewer than revisions when a change has several commits; the fix share is fixes landed divided by landed changes. A fix is a count of commit messages, not of defects, and fixes in review are fix-like commits made on a branch before it merged.
 - The evidence grade is weak, so history-based results are tentative and static signals should lead.
+- Friction files with a judgement: all 1 candidates.
 
 **Judgement: what limits these results**
 

@@ -32,7 +32,10 @@ beforeEach(() => {
   for (const fixture of [repo, cpp]) rmSync(join(fixture.path, ".cache"), { recursive: true, force: true });
 });
 
-const run = (...args: string[]) => runStructure(repo.path, ["report", "structure", ...args]);
+/** Tests that are not about shortlisting take the metric's first few, which the page says were not reviewed. */
+const withShortlist = (args: string[]) => ((args.includes("--slots") || args.includes("--notes")) && !args.includes("--shortlist") ? [...args, "--shortlist", "metric"] : args);
+const run = (...args: string[]) => runStructure(repo.path, ["report", "structure", ...withShortlist(args)]);
+const runCpp = (...args: string[]) => runStructure(cpp.path, ["report", "structure", ...withShortlist(args)]);
 const slots = async () => JSON.parse((await run("--slots")).stdout);
 const masked = (text: string, config: string) => text.replaceAll(config, GOLDEN_CONFIG_HASH);
 
@@ -106,6 +109,63 @@ test("--slots prints the stamp, the data and one slot per cycle and per dependen
   expectGolden("report.structure.slots.json", masked(stdout, document.stamp.config));
 });
 
+interface CandidatesDocument {
+  pools: { id: string; max: number; total: number; candidates: { rank: number; ref: string; label: string }[] }[];
+}
+
+test("--slots and the render refuse without a shortlist, and --candidates prints every cycle and dependency to review", async () => {
+  // --judged 1 makes each list hold one item, so the fixture's cycles and dependencies must be chosen from.
+  const refused = await runStructure(repo.path, ["report", "structure", "--slots", "--judged", "1"]);
+  expect(refused.code).toBe(ExitCode.Usage);
+  expect(refused.stderr).toContain("run --candidates");
+  const { code, stdout } = await run("--candidates", "--judged", "1");
+  expect(code).toBe(ExitCode.Success);
+  const document = JSON.parse(stdout) as CandidatesDocument;
+  expect(document.pools.map((p) => p.id)).toContain("cycles");
+  const cycles = JSON.parse((await runStructure(repo.path, ["cycles", "--json", "--limit", "all"])).stdout).results as unknown[];
+  const cyclePool = document.pools.find((p) => p.id === "cycles")!;
+  expect(cyclePool.total).toBe(cycles.length);
+  expect(cyclePool.max).toBe(1);
+  for (const pool of document.pools.filter((p) => p.id === "against-stability")) expect(pool.candidates.every((c) => c.ref.includes("->"))).toBe(true);
+  // Without --judged the fixture's lists fit whole, so nothing needs choosing.
+  expect((await runStructure(repo.path, ["report", "structure", "--slots"])).code).toBe(ExitCode.Success);
+});
+
+test("a reviewed shortlist chooses the judged cycles and dependencies, in its order, and the page says they were reviewed", async () => {
+  const pools = (JSON.parse((await run("--candidates", "--judged", "1")).stdout) as CandidatesDocument).pools;
+  const cyclePool = pools.find((p) => p.id === "cycles")!;
+  expect(cyclePool.candidates.length).toBeGreaterThan(1);
+  // The last candidate of each pool, so the page follows the review and not the metric order.
+  const chosen = Object.fromEntries(pools.map((p) => [p.id, [p.candidates.at(-1)!.ref]]));
+  const shortlist = writeNotes("shortlist.json", { pools: chosen });
+  const document = JSON.parse((await run("--slots", "--judged", "1", "--shortlist", shortlist)).stdout);
+  expect(validate(document), JSON.stringify(validate.errors)).toBe(true);
+  expect(document.shortlist).toContainEqual({ pool: "cycles", title: "Import cycles with a judgement", reviewed: true, chosen: chosen.cycles, of: cyclePool.total });
+  const cycleSlots = document.slots.filter((s: { id: string }) => s.id.startsWith("cycle-"));
+  expect(cycleSlots.map((s: { about: { label: string } }) => s.about.label)).toEqual([cyclePool.candidates.at(-1)!.label]);
+  const { code, stdout } = await run("--judged", "1", "--shortlist", shortlist, "--notes", writeNotes("notes-shortlist.json", fullNotes(document)), "--format", "md");
+  expect(code).toBe(ExitCode.Success);
+  expect(stdout).toContain(`Shortlisted after a review of all ${cyclePool.total} candidates: this one was chosen`);
+  expect(stdout).toContain("Import cycles with a judgement: 1 of");
+  expect(stdout).not.toContain("Not reviewed:");
+});
+
+test("a shortlist that names a ref no pool offers, or leaves a pool out, is refused", async () => {
+  const pools = (JSON.parse((await run("--candidates", "--judged", "1")).stdout) as CandidatesDocument).pools;
+  const bad = writeNotes("shortlist-bad.json", { pools: { cycles: ["cycle:file:nowhere"] } });
+  const { code, stderr } = await run("--slots", "--judged", "1", "--shortlist", bad);
+  expect(code).toBe(ExitCode.Usage);
+  expect(stderr).toContain('pool "cycles" has no candidate "cycle:file:nowhere"');
+  for (const pool of pools.filter((p) => p.id !== "cycles")) expect(stderr).toContain(`no entry for pool "${pool.id}"`);
+});
+
+test("the metric's first few are marked as not reviewed", async () => {
+  const document = JSON.parse((await run("--slots", "--judged", "1")).stdout);
+  expect(document.shortlist.every((p: { reviewed: boolean }) => !p.reviewed)).toBe(true);
+  const { stdout } = await run("--judged", "1", "--notes", writeNotes("notes-metric.json", fullNotes(document)), "--format", "md");
+  expect(stdout).toContain("Not reviewed: this is the first of");
+});
+
 test("--slots twice gives the same bytes", async () => {
   expect((await run("--slots")).stdout).toBe((await run("--slots")).stdout);
 });
@@ -170,7 +230,7 @@ test("the header names the repo, commit, date, config hash, grade, window and ex
 });
 
 test("a C++ tree whose includes mostly find no file gets the include resolution section with its warning", async () => {
-  const output = await runStructure(cpp.path, ["report", "structure", "--slots"]);
+  const output = await runCpp("--slots");
   expect(output.code).toBe(ExitCode.Success);
   const document = JSON.parse(output.stdout);
   const section = document.data.sections.find((s: { id: string }) => s.id === "includes");
@@ -180,7 +240,7 @@ test("a C++ tree whose includes mostly find no file gets the include resolution 
   expect(document.data.limits.join(" ")).toContain("No layers are configured");
   expect(document.data.limits.join(" ")).toContain("found no file than the guideline allows");
   const notes = writeNotes("notes-cpp.json", fullNotes(document));
-  const md = await runStructure(cpp.path, ["report", "structure", "--notes", notes, "--format", "md"]);
+  const md = await runCpp("--notes", notes, "--format", "md");
   expect(md.code).toBe(ExitCode.Success);
   expect(md.stdout).toContain("## C and C++ include resolution");
   expect(md.stdout).toContain("Share that found no file");
@@ -254,12 +314,12 @@ test("the summary's package count names what it counts, and adds up with the cha
 });
 
 test("the limits leave out the layer cap when no layers are configured, and say how many each list shows at most", async () => {
-  const output = await runStructure(cpp.path, ["report", "structure", "--slots"]);
+  const output = await runCpp("--slots");
   const limits = JSON.parse(output.stdout).data.limits.join(" ");
   expect(limits).not.toContain("layer violations");
-  expect(limits).toContain("Each list shows up to 5 cycles, 8 dependencies against stability, 10 hubs and 15 packages in the stability table, and says how many it leaves out.");
+  expect(limits).toContain("Each table shows up to 5 cycles, 8 dependencies against stability, 10 hubs and 15 packages in the stability table, in the order its caption names, and says how many it leaves out.");
   const layered = (await slots()).data.limits.join(" ");
-  expect(layered).toContain("Each list shows up to 5 cycles, 8 dependencies against stability, 15 layer violations, 10 hubs and 15 packages in the stability table, and says how many it leaves out.");
+  expect(layered).toContain("Each table shows up to 5 cycles, 8 dependencies against stability, 15 layer violations, 10 hubs and 15 packages in the stability table, in the order its caption names, and says how many it leaves out.");
 });
 
 test("the evidence floor lists a dependency only when the depended-on folder has enough files, and counts the rest", async () => {

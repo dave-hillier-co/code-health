@@ -1,6 +1,7 @@
 ---
 name: locality
 description: Use when code is hard to follow because it lives far from the code that uses it, before tidying or reorganising folders, when a utils, helpers or common folder has grown, when a change means opening many distant files, or when asked whether a helper, wrapper, barrel file or shared module is worth keeping, moving, inlining or splitting. Finds TypeScript, JavaScript, C#, C++, Python, Java, Kotlin, Go and Rust code far from its consumers, recommends a remedy for each unit, and guides the agent through the moves and inlines one commit at a time.
+argument-hint: "[path...]"
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/locality.mjs *)
 ---
 
@@ -9,6 +10,10 @@ allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/locality.mjs *)
 Distant code costs every reader a hop, and an agent pays for each hop in files opened and tokens read. This skill finds code that sits far from its consumers and decides, with evidence, whether to move it closer, inline it, split it, or leave it. It never creates helpers or abstractions.
 
 The CLI computes facts and default recommendations. You supply judgement, make the edits, and record every override with its reason.
+
+## Arguments
+
+Invoked as `/code-health:locality <arguments>`, what follows the name arrives as `ARGUMENTS`. Paths: pass them to `analyse`, which limits the rows to units under them; a single file is a unit to read and decide on. Nothing: analyse the whole repository. Words that are none of these are the user's request in their own terms.
 
 ## Run the analyser
 
@@ -158,6 +163,6 @@ Do not move code to make the score better. If a target would bury code deeper th
 
 Settings live in the `locality` section of `code-health.json`, with `exclude`, `entryPoints` and `vagueNames` shared across the suite. `references/recommendations.md` lists them. The numbers are guidelines: each candidate reports its value, the guideline and their ratio in `guidelines`. Ask before changing a guideline to make a recommendation appear or disappear.
 
-To write a report (`report <kind>`), the CLI renders the page and you write only the judgement slots: follow [references/reports.md](references/reports.md). `locality report locality` shows three tables (moves, then reviews and splits and inlines, then scrutinise units by fan-in) with a dry-run move plan for each of the first 10 of the moves, then reviews and splits, and a slot for each: give a verdict (`do-it`, `do-it-differently`, `leave`) and the reason, then the risk. It never applies a move.
+To write a report (`report <kind>`), the CLI renders the page and you write only the judgement slots: follow [references/reports.md](references/reports.md). `locality report locality` shows three tables (moves, then reviews and splits and inlines, then scrutinise units by fan-in) in metric order, then a dry-run move plan for each unit you shortlist (up to 10 of the moves, reviews and splits, chosen after reviewing every one with `--candidates`, as step 0 of reports.md says) and a slot for each: give a verdict (`do-it`, `do-it-differently`, `leave`) and the reason, then the risk. It never applies a move.
 
 `locality report trends` shows import distance over time, as charts. It reads up to 12 revisions (`--samples N`, 2 to 60) spread evenly over time along the first-parent line within the history window, and at each one sums use count times tree distance for every folder: an edge counts for the folder of its importing file and every folder above it, up to the repository. The page draws the repository's mean distance per use, the growth of total distance against uses and files, a line per large folder, a grid of small charts for the 12 folders with the most uses, bars of each folder's change in total distance, and the gaming check's two figures. It has two slots: `trend` takes a verdict (`closer`, `no-clear-change`, `further-apart`) and `folders` takes up to three folders to look at (`look` or `expected-growth`). Total distance rises whenever code is added, so judge by mean distance per use and by distance set against uses. It is a leading indicator: do not write that changes got cheaper. The totals leave out co-change weighting, as `measure change` does.

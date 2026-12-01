@@ -60,7 +60,7 @@ const smokeCommands: Record<string, string[][]> = {
   abandonment: [["abandonment", "current"]],
   complexity: [["analyse"], ["report", "xray", "src/shared/utils/money.ts", "--slots"]],
   locality: [["analyse"], ["move", "src/shared/utils/money.ts"]],
-  structure: [["cycles"], ["report", "structure", "--slots"]],
+  structure: [["cycles"], ["report", "structure", "--slots", "--shortlist", "metric"]],
   packaging: [["packages", "list"], ["packages", "candidates"]],
 };
 

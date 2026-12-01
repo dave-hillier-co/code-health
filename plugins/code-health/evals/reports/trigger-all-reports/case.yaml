@@ -1,0 +1,17 @@
+schema_version: "1.0"
+name: trigger-all-reports
+description: "The reports skill loads when the user asks for every report at once."
+tags: [trigger, positive]
+runs: 3
+execution:
+  prompt: "Generate all the code health reports for this repository."
+  model: claude-sonnet-5-5
+  max_turns: 6
+  timeout_seconds: 180
+graders:
+  - type: "tool_used"
+    name: "loads-the-reports-skill"
+    tool: "Skill"
+    input_match: "reports"
+    min: 1
+    arm: "with-only"

@@ -1,6 +1,7 @@
 ---
 name: packaging
 description: Use when asked whether a codebase has too many packages, whether a package boundary is in the right place, whether two packages should be merged or one split, why every change touches several packages, why a shared or common package keeps growing, or before adding a new package, library, workspace or module. Reads package manifests, history and imports to find boundaries that cost more than they give, names the packages to merge, split, reshape or leave, with the evidence, asks what each leading package is for before judging it, and measures whether a repackaging made change cheaper.
+argument-hint: "[package... | FROM->TO]"
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/structure.mjs *)
 ---
 
@@ -11,6 +12,10 @@ A misplaced file costs a reader a hop. A misplaced package boundary costs a vers
 A package here is a unit the build delivers: a workspace package, a C# project, a CMake target, a Gradle or Maven module, a Python distribution, a Rust crate, a Go package (grouped under its module). It is not a folder. The CLI reports facts and never edits. You judge, say why, and make each step its own commit.
 
 **Fewer packages is the default.** A boundary has to justify itself by reuse, by a declared purpose, or by change evidence. Splitting needs evidence of disjoint reuse or independent change, never anticipation.
+
+## Arguments
+
+Invoked as `/code-health:packaging <arguments>`, what follows the name arrives as `ARGUMENTS`. Packages: orient, then reason through those. `FROM->TO`: run `packages evidence` on that boundary. Nothing: the whole workflow from `list` and `candidates`. Words that are none of these are the user's request in their own terms.
 
 ## Run the CLI
 

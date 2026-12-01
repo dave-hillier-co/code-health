@@ -6767,8 +6767,8 @@ __export(report_exports, {
 });
 
 // packages/cli-kit/src/report-command.ts
-import { mkdirSync as mkdirSync6, readFileSync as readFileSync11, writeFileSync as writeFileSync8 } from "node:fs";
-import { dirname as dirname8, resolve as resolve2 } from "node:path";
+import { mkdirSync as mkdirSync6, readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
+import { dirname as dirname8, resolve as resolve3 } from "node:path";
 
 // packages/report/src/json.ts
 var FLOAT_PRECISION2 = 6;
@@ -8087,17 +8087,17 @@ function treeRows(folders, rootText) {
   const children = /* @__PURE__ */ new Map();
   for (const path of [...nodes].filter((p) => p !== "").sort()) children.set(parentOf(path), [...children.get(parentOf(path)) ?? [], path]);
   const rows11 = [];
-  const emit = (start, shownParent, depth) => {
+  const emit2 = (start, shownParent, depth) => {
     let path = start;
     while (!chosen.has(path) && (children.get(path) ?? []).length === 1) path = children.get(path)[0];
     rows11.push({ path, label: shownParent === "" ? path : path.slice(shownParent.length + 1), depth });
-    for (const child of children.get(path) ?? []) emit(child, path, depth + 1);
+    for (const child of children.get(path) ?? []) emit2(child, path, depth + 1);
   };
   if (chosen.has("")) {
     rows11.push({ path: "", label: rootText, depth: 0 });
-    for (const child of children.get("") ?? []) emit(child, "", 1);
+    for (const child of children.get("") ?? []) emit2(child, "", 1);
   } else {
-    for (const child of children.get("") ?? []) emit(child, "", 0);
+    for (const child of children.get("") ?? []) emit2(child, "", 0);
   }
   return rows11;
 }
@@ -10069,6 +10069,7 @@ function slotsDocument(report) {
     stamp: report.stamp,
     data: { title: report.title, header: report.header, sections: report.sections, limits: report.limits },
     slots: report.slots,
+    ...report.pools === void 0 || report.pools.length === 0 ? {} : { shortlist: report.pools.map((p) => ({ pool: p.id, title: p.title, reviewed: p.reviewed, chosen: p.chosen, of: p.candidates.length })) },
     instructions: "Write notes.json as { stamp, notes }: copy the stamp unchanged, and give each slot id an entry that follows the slot's shape."
   });
 }
@@ -10129,7 +10130,7 @@ function codeIdentity() {
 
 // packages/cli-kit/src/report-build-cache.ts
 var FORMAT2 = 1;
-var OUTPUT_KEYS = ["slots", "notes", "format", "out", "no-cache"];
+var OUTPUT_KEYS = ["candidates", "slots", "notes", "format", "out", "no-cache"];
 var WATCHED = [".mailmap", ".code-health/identity-decisions.json", ".code-health/local/mailmap", ".code-health/local/identity-decisions.json", ".gitattributes"];
 function git4(cwd, ...args) {
   return execFileSync2("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -10171,7 +10172,7 @@ function real(path) {
 }
 function isClean2(context) {
   const root = context.repo.root;
-  const own = [context.values.notes, context.values.out].flatMap((value) => typeof value === "string" ? [real(resolve(context.cwd, value))] : []);
+  const own = [context.values.notes, context.values.out, context.values.shortlist].flatMap((value) => typeof value === "string" ? [real(resolve(context.cwd, value))] : []);
   try {
     const entries = execFileSync2("git", ["status", "--porcelain", "-z", "--untracked-files=normal"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter((entry) => entry !== "");
     return entries.every((entry) => entry.startsWith("?? ") && own.includes(real(resolve(root, entry.slice(3)))));
@@ -10272,8 +10273,129 @@ function readSiblings(out, ownKind, commit) {
   return pages;
 }
 
+// packages/cli-kit/src/report-shortlist.ts
+import { readFileSync as readFileSync11 } from "node:fs";
+import { resolve as resolve2 } from "node:path";
+
+// packages/report/src/shortlist.ts
+var needsShortlist = (pool) => pool.candidates.length > pool.max;
+function shortlistNotice(pool) {
+  const total = pool.candidates.length;
+  const shown2 = pool.chosen.length;
+  if (!pool.reviewed && !needsShortlist(pool)) {
+    return { type: "notice", level: "notice", text: `All ${total} ${total === 1 ? "candidate has" : "candidates have"} a judgement, so nothing was left out to choose them.` };
+  }
+  if (pool.reviewed) {
+    return {
+      type: "notice",
+      level: "notice",
+      text: shown2 === 0 ? `After a review of all ${total} candidates, none was shortlisted. \`${pool.command}\` lists them in the metric order (${pool.order}).` : `Shortlisted after a review of all ${total} candidates: ${shown2 === 1 ? "this one was chosen for what it shows, not for its place" : `these ${shown2} were chosen for what they show, not for their place`} in the metric order (${pool.order})${shown2 === 1 ? "" : ", and are in the order chosen"}. \`${pool.command}\` lists every candidate.`
+    };
+  }
+  return {
+    type: "notice",
+    level: "warning",
+    text: `Not reviewed: ${shown2 === 1 ? "this is the first" : `these are the first ${shown2}`} of ${total} candidates in the metric order (${pool.order}), chosen by that order alone. A place in it is a reason to look, not a finding, and ${shown2 === 1 ? "it may not be the one that matters" : `these may not be the ${shown2} that matter`}. \`${pool.command}\` lists every candidate.`
+  };
+}
+function shortlistLimit(pool) {
+  if (!pool.reviewed && !needsShortlist(pool)) return `${pool.title}: all ${pool.candidates.length} candidates.`;
+  return pool.reviewed ? `${pool.title}: ${pool.chosen.length} of ${pool.candidates.length} candidates, shortlisted after review; the metric order (${pool.order}) did not choose them.` : `${pool.title}: the first ${pool.chosen.length} of ${pool.candidates.length} candidates in the metric order (${pool.order}), not reviewed, so the list says where the metric points and not what matters.`;
+}
+
+// packages/cli-kit/src/report-shortlist.ts
+var choices = /* @__PURE__ */ new WeakMap();
+function readShortlist(value, cwd) {
+  if (value === void 0) return void 0;
+  if (typeof value !== "string" || value === "") throw usageError("--shortlist needs a file, or metric");
+  if (value === "metric") return { kind: "metric" };
+  let document2;
+  try {
+    document2 = JSON.parse(readFileSync11(resolve2(cwd, value), "utf8"));
+  } catch (error) {
+    throw usageError(`cannot read the shortlist file ${value}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const pools = document2?.pools;
+  if (pools === null || typeof pools !== "object" || Array.isArray(pools)) {
+    throw usageError(`the shortlist file ${value} must be { "pools": { "<pool id>": ["<ref>", ...] } }`);
+  }
+  const out = {};
+  for (const [id, refs] of Object.entries(pools)) {
+    if (!Array.isArray(refs) || !refs.every((ref) => typeof ref === "string")) throw usageError(`shortlist pool "${id}" must be a list of refs`);
+    out[id] = refs;
+  }
+  return { kind: "reviewed", pools: out };
+}
+function attachShortlist(context, choice) {
+  if (choice === void 0) return;
+  choices.set(context, choice);
+  choices.set(context.values, choice);
+}
+function shortlistPool(context, spec, ranked) {
+  const choice = choices.get(context) ?? choices.get(context.values);
+  const judged = context.values.judged;
+  if (typeof judged === "string" && /^[1-9][0-9]*$/.test(judged)) spec = { ...spec, max: Number(judged) };
+  const byRef = new Map(ranked.map((item) => [spec.ref(item), item]));
+  const reviewed = choice?.kind === "reviewed";
+  const chosen = reviewed ? [...new Set(choice.pools[spec.id] ?? [])].flatMap((ref) => byRef.get(ref) ?? []).slice(0, spec.max) : ranked.slice(0, spec.max);
+  const pool = {
+    id: spec.id,
+    title: spec.title,
+    order: spec.order,
+    command: spec.command,
+    max: spec.max,
+    task: spec.task,
+    candidates: ranked.map((item) => ({ ref: spec.ref(item), label: spec.label(item), values: spec.values(item) })),
+    chosen: chosen.map(spec.ref),
+    reviewed
+  };
+  return { chosen, pool };
+}
+function shortlistProblems(pools, choice) {
+  if (choice.kind === "metric") return [];
+  const problems = [];
+  const ids = new Set(pools.map((p) => p.id));
+  for (const id of Object.keys(choice.pools)) if (!ids.has(id)) problems.push(`the shortlist names pool "${id}", and this report's pools are ${[...ids].join(", ") || "none"}`);
+  for (const pool of pools) {
+    const refs = choice.pools[pool.id];
+    if (refs === void 0 && pool.candidates.length <= pool.max) continue;
+    if (refs === void 0) {
+      problems.push(`the shortlist has no entry for pool "${pool.id}"; give the refs you chose, or [] when none is worth a judgement`);
+      continue;
+    }
+    if (refs.length > pool.max) problems.push(`pool "${pool.id}" takes at most ${pool.max} refs and the shortlist gives ${refs.length}`);
+    const known = new Set(pool.candidates.map((c2) => c2.ref));
+    const unknown = refs.filter((ref) => !known.has(ref));
+    if (unknown.length > 0) problems.push(`pool "${pool.id}" has no candidate ${unknown.map((ref) => JSON.stringify(ref)).join(", ")}; use refs exactly as --candidates prints them`);
+    const repeated = [...new Set(refs.filter((ref, i) => refs.indexOf(ref) !== i))];
+    if (repeated.length > 0) problems.push(`pool "${pool.id}" lists ${repeated.map((ref) => JSON.stringify(ref)).join(", ")} more than once`);
+  }
+  return problems;
+}
+function candidatesDocument(kind, head, pools) {
+  const choosing = pools.filter(needsShortlist);
+  return {
+    report: kind,
+    head,
+    pools: choosing.map((pool) => ({
+      id: pool.id,
+      title: pool.title,
+      max: pool.max,
+      task: pool.task,
+      order: pool.order,
+      command: pool.command,
+      total: pool.candidates.length,
+      candidates: pool.candidates.map((c2, i) => ({ rank: i + 1, ref: c2.ref, label: c2.label, ...c2.values }))
+    })),
+    instructions: choosing.length === 0 ? "Every judged list of this report shows all its candidates, so there is nothing to choose: run --slots without --shortlist." : 'The candidates are in metric order, which is where to start looking and not a finding. Review every one, not the first few: rule out what the facts show is noise, read the code of the rest, and keep the ones that show something worth acting on or knowing. Write { "pools": { "<pool id>": ["<ref>", ...] } } with at most max refs per pool, in the order the page should show them ([] when none is worth it), then run --slots --shortlist FILE and render with the same --shortlist.'
+  };
+}
+
 // packages/cli-kit/src/report-command.ts
 var protocolOptions = {
+  candidates: { type: "boolean" },
+  shortlist: { type: "string" },
+  judged: { type: "string" },
   slots: { type: "boolean" },
   notes: { type: "string" },
   format: { type: "string" },
@@ -10282,6 +10404,9 @@ var protocolOptions = {
   "no-cache": { type: "boolean" }
 };
 var protocolOptionHelp = {
+  candidates: "print every candidate of the report's judged lists, in metric order, to review before choosing a shortlist",
+  judged: "the most candidates each judged list holds, in place of the report's own number",
+  shortlist: "the shortlist file, { pools: { <pool id>: [refs] } }, chosen after reviewing --candidates; or metric, to take the metric's first few and say on the page they were not reviewed",
   slots: "print the report's data and judgement slots as JSON",
   notes: "the notes file to render: { stamp, notes }, with one entry per slot id",
   format: "html or md. md without --notes is a data-only draft; html needs --notes",
@@ -10308,22 +10433,36 @@ function reportCommand(kinds) {
       const kind = kinds[name9];
       if (kind === void 0) throw usageError(`unknown report "${name9}"; reports: ${names2.join(", ")}`);
       const request = readRequest(context);
-      const own = { ...context, positionals: args };
-      const build = await cachedBuild(own, name9, kind.dependsOn === void 0 ? void 0 : () => kind.dependsOn(own), async () => kind.build(own));
+      readJudged(context.values.judged);
+      const choice = request.candidates ? void 0 : readShortlist(context.values.shortlist, context.cwd);
+      const values = request.candidates ? Object.fromEntries(Object.entries(context.values).filter(([key]) => key !== "shortlist")) : context.values;
+      const own = { ...context, positionals: args, values };
+      attachShortlist(own, choice);
+      const dependsOn = kind.dependsOn === void 0 && choice === void 0 ? void 0 : async () => ({ kind: kind.dependsOn === void 0 ? null : await kind.dependsOn(own), shortlist: choice ?? null });
+      const build = await cachedBuild(own, name9, dependsOn, async () => kind.build(own));
+      const pools = (build.pools ?? []).filter((p) => p.candidates.length > 0);
+      const choosing = pools.filter(needsShortlist);
+      if (request.candidates) return emit(serialise(candidatesDocument(name9, context.repo.head, pools)), request, context.cwd);
+      if (choosing.length > 0 && (request.slots || request.notes !== void 0) && choice === void 0) {
+        throw usageError(
+          `the ${name9} report judges ${choosing.map((p) => `${p.title.toLowerCase()} (${p.max} of ${p.candidates.length})`).join(" and ")}, chosen from many candidates. A metric's first few are not a finding: run --candidates, review every candidate, write a shortlist file, and pass it with --shortlist FILE to --slots and to the render (--shortlist metric takes the metric's first few, and the page says they were not reviewed)`
+        );
+      }
+      if (choice !== void 0) {
+        const problems = shortlistProblems(pools, choice);
+        if (problems.length > 0) throw usageError(`the shortlist cannot be used:
+- ${problems.join("\n- ")}`);
+      }
       const report = {
         ...build,
+        limits: [...build.limits, ...pools.map(shortlistLimit)],
         kind: name9,
         header: { repo: repoName(context.repo.root), commit: context.repo.head, date: context.repo.headCommitDate.slice(0, 10), configHash: context.config.hash, ...build.header },
-        stamp: makeStamp(name9, context.repo.head, context.config.hash, build.inputs)
+        stamp: makeStamp(name9, context.repo.head, context.config.hash, pools.length === 0 ? build.inputs : { ...build.inputs, shortlist: JSON.parse(canonical(pools.map((p) => ({ pool: p.id, chosen: p.chosen, reviewed: p.reviewed })))) })
       };
       try {
         const text2 = request.slots ? serialise(slotsDocument(report)) : produce(report, request, context.cwd);
-        if (request.out === void 0) return { results: [], text: text2 };
-        const file = resolve2(context.cwd, request.out);
-        mkdirSync6(dirname8(file), { recursive: true });
-        writeFileSync8(file, text2);
-        return { results: [], text: `wrote ${request.out}
-` };
+        return emit(text2, request, context.cwd);
       } catch (error) {
         if (error instanceof ReportError) throw usageError(error.message);
         throw error;
@@ -10331,8 +10470,20 @@ function reportCommand(kinds) {
     }
   };
 }
+function readJudged(value) {
+  if (value === void 0) return;
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value)) throw usageError(`--judged must be a whole number from 1, got "${String(value)}"`);
+}
+function emit(text2, request, cwd) {
+  if (request.out === void 0) return { results: [], text: text2 };
+  const file = resolve3(cwd, request.out);
+  mkdirSync6(dirname8(file), { recursive: true });
+  writeFileSync8(file, text2);
+  return { results: [], text: `wrote ${request.out}
+` };
+}
 function readRequest(context) {
-  const { slots, notes: notes4, format: format2, out, compact } = context.values;
+  const { candidates, slots, notes: notes4, format: format2, out, compact } = context.values;
   const text2 = (value, option) => {
     if (value === void 0) return void 0;
     if (typeof value !== "string" || value === "") throw usageError(`--${option} needs a value`);
@@ -10340,7 +10491,11 @@ function readRequest(context) {
   };
   const chosen = text2(format2, "format");
   if (chosen !== void 0 && chosen !== "html" && chosen !== "md") throw usageError(`--format must be html or md, got "${chosen}"`);
-  const request = { slots: slots === true, notes: text2(notes4, "notes"), format: chosen, out: text2(out, "out"), compact: compact === true };
+  const request = { candidates: candidates === true, slots: slots === true, notes: text2(notes4, "notes"), format: chosen, out: text2(out, "out"), compact: compact === true };
+  if (request.candidates) {
+    if (request.slots || request.notes !== void 0 || request.format !== void 0 || request.compact) throw usageError("--candidates prints the candidates and takes no --slots, --notes, --format or --compact");
+    return request;
+  }
   if (request.slots) {
     if (request.notes !== void 0 || request.format !== void 0 || request.compact) throw usageError("--slots prints the slots and takes no --notes, --format or --compact");
   } else if (request.notes === void 0 && request.format !== "md") {
@@ -10352,12 +10507,12 @@ function readRequest(context) {
   return request;
 }
 function produce(report, request, cwd) {
-  const siblings = readSiblings(request.out === void 0 ? void 0 : resolve2(cwd, request.out), report.kind, report.header.commit);
+  const siblings = readSiblings(request.out === void 0 ? void 0 : resolve3(cwd, request.out), report.kind, report.header.commit);
   const format2 = request.format ?? "md";
   if (request.notes === void 0) return renderReport(report, format2, void 0, { compact: request.compact });
   let document2;
   try {
-    document2 = JSON.parse(readFileSync11(resolve2(cwd, request.notes), "utf8"));
+    document2 = JSON.parse(readFileSync12(resolve3(cwd, request.notes), "utf8"));
   } catch (error) {
     throw new ReportError(`cannot read the notes file ${request.notes}: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -10790,7 +10945,34 @@ var localityReport = {
     const { kept: moves, left: sharedFolder } = oneMovePerEmptyFolder(unblockedMoves, files);
     const reviews = ofKind.filter((c2) => c2.recommendation === "review" || c2.recommendation === "split" || c2.recommendation === "inline");
     const scrutinise = ofKind.filter((c2) => c2.recommendation === "scrutinise").sort((a, b) => b.fanIn - a.fanIn || (a.path < b.path ? -1 : 1));
-    const planned = [...moves, ...reviews].slice(0, PLANNED);
+    const { chosen: planned, pool } = shortlistPool(
+      context,
+      {
+        id: "planned",
+        title: "Candidates with a move plan and a judgement",
+        order: "kind (moves, then reviews, splits and inlines), then gain over the locality.minDistance guideline",
+        command: "locality analyse --limit all",
+        max: PLANNED,
+        task: "Shortlist the units whose move, split or inline would make the code easier to find and change: consumers that really sit together elsewhere, a unit that belongs with them, and a move that its blockers, entry points and churn do not make worse than leaving it. Leave out generated, vendored or test-support code, units whose gain comes from one stray consumer, and moves that only reshuffle a folder.",
+        ref: (c2) => c2.path,
+        label: (c2) => `${c2.path} (${c2.recommendation})`,
+        values: (c2) => ({
+          recommendation: c2.recommendation,
+          rule: c2.rule,
+          gain: c2.gain,
+          distance: c2.distance,
+          fanIn: c2.fanIn,
+          consumerFolders: consumerFolders(c2).size,
+          target: c2.target,
+          lines: c2.size.lines,
+          churn: c2.churn,
+          lastChanged: c2.lastChanged,
+          confidence: confidenceOf(c2),
+          reason: c2.reason
+        })
+      },
+      [...moves, ...reviews]
+    );
     const shownCount = Math.min(moves.length, TOP5) + Math.min(reviews.length, TOP_REVIEW) + Math.min(scrutinise.length, TOP_SCRUTINISE);
     const project = await loadProject(context.repo.root, "HEAD", settings);
     const go = goPackagesOf(project);
@@ -10825,7 +11007,8 @@ var localityReport = {
             ]
           },
           ofKind.length === 0 ? { type: "notice", level: "notice", text: "The analysis found no candidate of kind move, split, inline, scrutinise or review." } : moveTable(moves, settings, planned),
-          ...ofKind.length === 0 ? [] : [reviewTable(reviews, settings, planned), scrutiniseTable(scrutinise, settings)]
+          ...ofKind.length === 0 ? [] : [reviewTable(reviews, settings, planned), scrutiniseTable(scrutinise, settings)],
+          ...pool.candidates.length === 0 ? [] : [shortlistNotice(pool)]
         ]
       },
       ...planned.map((candidate, index) => candidateSection(index + 1, candidate, plans[index], settings)),
@@ -10880,13 +11063,14 @@ var localityReport = {
       sections,
       limits: [
         "Guidelines order and label results. They are heuristics for investigation and decide nothing.",
-        `Three tables list candidates by kind: moves (top ${TOP5}), reviews, splits and inlines (top ${TOP_REVIEW}) and scrutinise (top ${TOP_SCRUTINISE}). Each says how many rows it leaves out. Move plans and judgements cover the first ${PLANNED} of the moves, then the reviews and splits. A unit of kind blocked, and a unit of kind move that has blockers, is listed only in the blocked table.`,
+        `Three tables list candidates by kind: moves (top ${TOP5}), reviews, splits and inlines (top ${TOP_REVIEW}) and scrutinise (top ${TOP_SCRUTINISE}). Each says how many rows it leaves out. Move plans and judgements cover the shortlisted candidates. A unit of kind blocked, and a unit of kind move that has blockers, is listed only in the blocked table.`,
         "A move plan is a dry run of the proposed move. The report never applies one.",
         "Gain is the net distance a move removes, against the locality.minDistance guideline. It does not say the move is worth its churn.",
         ...lowConfidence > 0 ? [`${plural2(lowConfidence, "candidate")} rest on includes that found no file, so a consumer may be missing and the result is a lower bound.`] : [],
         ...history === null ? ["No history was read, so co-change evidence is not used."] : history.grade === "weak" ? ["The evidence grade is weak, so history-based evidence is tentative and the structure leads."] : []
       ],
-      slots: slotsFor(planned)
+      slots: slotsFor(planned),
+      pools: [pool]
     });
   }
 };

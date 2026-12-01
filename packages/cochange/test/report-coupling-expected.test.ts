@@ -30,7 +30,7 @@ interface Table {
   total?: number;
 }
 type Section = { id: string; blocks: { type: string; text?: string }[] };
-const document = async (repo: GitFixture) => JSON.parse((await runCochange(repo.path, ["report", "coupling", "--slots"])).stdout);
+const document = async (repo: GitFixture) => JSON.parse((await runCochange(repo.path, ["report", "coupling", "--slots", "--shortlist", "metric"])).stdout);
 const tables = (doc: { data: { sections: Section[] } }, id: string) => doc.data.sections.find((s) => s.id === id)!.blocks.filter((b) => b.type === "ranked-table") as unknown as Table[];
 const markdown = async (repo: GitFixture) => (await runCochange(repo.path, ["report", "coupling", "--format", "md"])).stdout;
 

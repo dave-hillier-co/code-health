@@ -105,6 +105,22 @@
         "additionalProperties": false
       }
     },
+    "shortlist": {
+      "description": "Present when the report judges lists chosen from many candidates: for each pool, whether the agent reviewed it (--shortlist FILE) or took the metric's first few (--shortlist metric), the refs on the page, and how many candidates there were.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "pool": { "type": "string" },
+          "title": { "type": "string" },
+          "reviewed": { "type": "boolean" },
+          "chosen": { "type": "array", "items": { "type": "string" } },
+          "of": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["pool", "title", "reviewed", "chosen", "of"],
+        "additionalProperties": false
+      }
+    },
     "instructions": { "type": "string" }
   },
   "required": ["protocol", "report", "stamp", "data", "slots", "instructions"],

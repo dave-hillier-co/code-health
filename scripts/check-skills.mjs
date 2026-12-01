@@ -11,8 +11,10 @@ const defaultRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const MAX_SKILL_LINES = 500;
 /** The Agent Skills limit on a description. */
 export const MAX_DESCRIPTION_LENGTH = 1024;
+/** An argument hint is shown beside the skill's name in the slash command menu, so it stays one short line. */
+export const MAX_ARGUMENT_HINT_LENGTH = 80;
 
-/** The one thing a skill may pre-approve: one of the plugin's bundled CLIs. */
+/** What a skill may pre-approve: the plugin's bundled CLIs, one entry per CLI. */
 export const allowedToolFor = (tool) => `Bash(node \${CLAUDE_PLUGIN_ROOT}/dist/${tool}.mjs *)`;
 
 /** Splits a SKILL.md into its parsed frontmatter and body. `frontmatter` is null when there is none or it is not YAML. */
@@ -40,8 +42,10 @@ function toolList(value) {
  *
  * - `SKILL.md` exists, is at most 500 lines, and has YAML frontmatter
  * - `name` equals the folder name; `description` is present and at most 1024 characters
- * - `allowed-tools` is exactly one of the plugin's CLIs, `Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/<tool>.mjs *)`,
- *   where `<tool>` is a package with a CLI source (`packages/<tool>/src/main.ts`)
+ * - `argument-hint` is present, one line of at most 80 characters, so the slash command menu shows what the skill takes
+ * - `allowed-tools` lists only the plugin's CLIs, `Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/<tool>.mjs *)`,
+ *   where `<tool>` is a package with a CLI source (`packages/<tool>/src/main.ts`): at least one, each once.
+ *   A skill that runs more than one tool, such as `reports`, lists each
  * - `references/` holds only Markdown, includes the generated `red-flags.md`, and every
  *   `references/...` link in SKILL.md resolves
  *
@@ -75,9 +79,15 @@ export function checkSkills(root = defaultRoot) {
       } else if (description.length > MAX_DESCRIPTION_LENGTH) {
         problems.push(`${where}/SKILL.md: description is ${description.length} characters; the limit is ${MAX_DESCRIPTION_LENGTH}`);
       }
+      const hint = frontmatter["argument-hint"];
+      if (typeof hint !== "string" || hint.trim() === "") {
+        problems.push(`${where}/SKILL.md: argument-hint is required, to show in the slash command menu what the skill takes`);
+      } else if (hint.length > MAX_ARGUMENT_HINT_LENGTH || hint.includes("\n")) {
+        problems.push(`${where}/SKILL.md: argument-hint is one line of at most ${MAX_ARGUMENT_HINT_LENGTH} characters`);
+      }
       const listed = toolList(frontmatter["allowed-tools"]);
-      if (listed.length !== 1 || !allowed.includes(listed[0])) {
-        problems.push(`${where}/SKILL.md: allowed-tools must be exactly one of ${allowed.join(", ") || allowedToolFor("<tool>")}`);
+      if (listed.length === 0 || !listed.every((tool) => allowed.includes(tool)) || new Set(listed).size !== listed.length) {
+        problems.push(`${where}/SKILL.md: allowed-tools must list only the plugin's CLIs, each once: ${allowed.join(", ") || allowedToolFor("<tool>")}`);
       }
     }
 

@@ -7,7 +7,7 @@ import { ExitCode } from "@code-health/cli-kit/errors";
 import { GOLDEN_CONFIG_HASH } from "@code-health/fixtures/cli-testing";
 import type { GitFixture } from "@code-health/fixtures/git-fixture";
 import { GOLDEN_DIR } from "./support/golden.ts";
-import { runCochange } from "./support/run.ts";
+import { metricShortlist, runCochange } from "./support/run.ts";
 import { indentedHistory } from "./support/scenarios.ts";
 
 const Ajv2020 = Ajv2020Module.default;
@@ -30,7 +30,7 @@ beforeEach(() => {
   writeFileSync(join(repo.path, "code-health.json"), JSON.stringify({ cochange: { hotspotPercentile: 50 } }));
 });
 
-const run = (...args: string[]) => runCochange(repo.path, ["report", "hotspots", ...args]);
+const run = (...args: string[]) => runCochange(repo.path, ["report", "hotspots", ...metricShortlist(args)]);
 const slots = async () => JSON.parse((await run("--slots")).stdout);
 const masked = (text: string, config: string) => text.replaceAll(config, GOLDEN_CONFIG_HASH);
 
@@ -158,7 +158,7 @@ test("a stored result that appeared after --slots invalidates the notes", async 
 test("--top limits the friction list and is part of the stamp", async () => {
   const document = JSON.parse((await run("--slots", "--top", "1")).stdout);
   expect(document.stamp.inputs.top).toBe(1);
-  expect((await runCochange(repo.path, ["report", "hotspots", "--slots", "--top", "0"])).code).toBe(ExitCode.Usage);
+  expect((await runCochange(repo.path, ["report", "hotspots", "--slots", "--top", "0", "--shortlist", "metric"])).code).toBe(ExitCode.Usage);
 });
 
 test("a repository with no file at both percentiles has an empty friction list and only the whole-report slots", async () => {
@@ -213,7 +213,7 @@ test("without a stored analyse result a file is complex by its complexity percen
   expect(md).toContain("its complexity percentile is at or above 50, because no stored `complexity analyse` result covers this commit. Run `complexity analyse` and then this report again");
 });
 
-test("only the first cochange.hotspotJudged friction files have judgement slots, and the table lists the rest", async () => {
+test("without a review, the first cochange.hotspotJudged friction files have judgement slots, marked not reviewed, and the table lists the rest", async () => {
   writeFileSync(join(repo.path, "code-health.json"), JSON.stringify({ cochange: { hotspotPercentile: 1, hotspotJudged: 1 } }));
   const document = await slots();
   const table = frictionTable(document);
@@ -221,7 +221,38 @@ test("only the first cochange.hotspotJudged friction files have judgement slots,
   const ids: string[] = document.slots.map((s: { id: string }) => s.id);
   expect(ids).toEqual(["summary", `flag:${table.rows![0]!.path}`, `recommend:${table.rows![0]!.path}`, "limits"]);
   const md = (await run("--notes", writeNotes("notes-judged.json", fullNotes(document)), "--format", "md")).stdout;
-  expect(md).toContain("The first 1 files have a judgement (cochange.hotspotJudged is 1");
+  expect(md).toContain("Not reviewed: this is the first of");
+});
+
+test("--slots and the render refuse a report with no shortlist, and say to run --candidates", async () => {
+  writeFileSync(join(repo.path, "code-health.json"), JSON.stringify({ cochange: { hotspotPercentile: 1 } }));
+  const { code, stderr } = await runCochange(repo.path, ["report", "hotspots", "--slots", "--judged", "1"]);
+  expect(code).toBe(ExitCode.Usage);
+  expect(stderr).toContain("--candidates");
+});
+
+test("a reviewed shortlist chooses the judged files, the history and the X-Ray, in its order, and the page says it was reviewed", async () => {
+  writeFileSync(join(repo.path, "code-health.json"), JSON.stringify({ cochange: { hotspotPercentile: 1, hotspotJudged: 2 } }));
+  const candidates = JSON.parse((await runCochange(repo.path, ["report", "hotspots", "--candidates"])).stdout);
+  const pool = candidates.pools.find((p: { id: string }) => p.id === "judged");
+  expect(pool.max).toBe(2);
+  expect(pool.total).toBeGreaterThan(2);
+  const refs: string[] = pool.candidates.map((c: { ref: string }) => c.ref);
+  expect(pool.candidates[0]).toMatchObject({ rank: 1, revisions: expect.any(Number) });
+  // The last candidate by the metric, then the first: not the metric's first two.
+  const chosen = [refs[refs.length - 1]!, refs[0]!];
+  const shortlist = writeNotes("shortlist-hotspots.json", { pools: { judged: chosen } });
+  const document = JSON.parse((await run("--slots", "--shortlist", shortlist)).stdout);
+  expect(document.shortlist).toEqual([{ pool: "judged", title: "Friction files with a judgement", reviewed: true, chosen, of: refs.length }]);
+  expect(document.slots.map((s: { id: string }) => s.id)).toEqual(["summary", `flag:${chosen[0]}`, `recommend:${chosen[0]}`, `flag:${chosen[1]}`, `recommend:${chosen[1]}`, "limits"]);
+  const md = (await run("--notes", writeNotes("notes-shortlist.json", fullNotes(document)), "--format", "md", "--shortlist", shortlist)).stdout;
+  expect(md).toContain(`Shortlisted after a review of all ${refs.length} candidates`);
+  expect(md).toContain(`## X-Ray: ${chosen[0]}`);
+  expect(md.indexOf(`## X-Ray: ${chosen[0]}`)).toBeLessThan(md.indexOf(`## X-Ray: ${chosen[1]}`));
+  const bad = writeNotes("shortlist-bad.json", { pools: { judged: ["src/nowhere.ts"] } });
+  const refused = await run("--slots", "--shortlist", bad);
+  expect(refused.code).toBe(ExitCode.Usage);
+  expect(refused.stderr).toContain('has no candidate "src/nowhere.ts"');
 });
 
 test("a friction table cut by --top says how many it omits and the command that lists them", async () => {

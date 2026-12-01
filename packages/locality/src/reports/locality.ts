@@ -3,6 +3,8 @@ import { builtinOmissions } from "@code-health/cli-kit/builtin-excludes";
 import { droppedCounts } from "@code-health/cli-kit/dropped-files";
 import type { CommandContext } from "@code-health/cli-kit/run-cli";
 import type { ReportKind } from "@code-health/cli-kit/report-command";
+import { shortlistPool } from "@code-health/cli-kit/report-shortlist";
+import { shortlistNotice } from "@code-health/report/shortlist";
 import { folderDistance, folderOf } from "@code-health/graph/tree-distance";
 import { FILE_KINDS, FILES_READ, historyWindowText, READ_BY_COMMANDS } from "@code-health/history/report-header";
 import { dropEmptySlots } from "@code-health/report/empty-block";
@@ -505,8 +507,37 @@ export const localityReport: ReportKind = {
     const scrutinise = ofKind
       .filter((c) => c.recommendation === "scrutinise")
       .sort((a, b) => b.fanIn - a.fanIn || (a.path < b.path ? -1 : 1));
-    // Moves are planned first, then reviews and splits; a scrutinise unit has nothing to move and is not planned.
-    const planned = [...moves, ...reviews].slice(0, PLANNED);
+    // The pool is the moves, then the reviews and splits; a scrutinise unit has nothing to move and is not planned.
+    // The agent shortlists the ones worth a plan and a judgement; without a review they are the first by gain.
+    const { chosen: planned, pool } = shortlistPool(
+      context,
+      {
+        id: "planned",
+        title: "Candidates with a move plan and a judgement",
+        order: "kind (moves, then reviews, splits and inlines), then gain over the locality.minDistance guideline",
+        command: "locality analyse --limit all",
+        max: PLANNED,
+        task:
+          "Shortlist the units whose move, split or inline would make the code easier to find and change: consumers that really sit together elsewhere, a unit that belongs with them, and a move that its blockers, entry points and churn do not make worse than leaving it. Leave out generated, vendored or test-support code, units whose gain comes from one stray consumer, and moves that only reshuffle a folder.",
+        ref: (c) => c.path,
+        label: (c) => `${c.path} (${c.recommendation})`,
+        values: (c) => ({
+          recommendation: c.recommendation,
+          rule: c.rule,
+          gain: c.gain,
+          distance: c.distance,
+          fanIn: c.fanIn,
+          consumerFolders: consumerFolders(c).size,
+          target: c.target,
+          lines: c.size.lines,
+          churn: c.churn,
+          lastChanged: c.lastChanged,
+          confidence: confidenceOf(c),
+          reason: c.reason,
+        }),
+      },
+      [...moves, ...reviews],
+    );
     const shownCount = Math.min(moves.length, TOP) + Math.min(reviews.length, TOP_REVIEW) + Math.min(scrutinise.length, TOP_SCRUTINISE);
     const project = await loadProject(context.repo.root, "HEAD", settings);
     const go = goPackagesOf(project);
@@ -546,6 +577,7 @@ export const localityReport: ReportKind = {
             ? { type: "notice", level: "notice", text: "The analysis found no candidate of kind move, split, inline, scrutinise or review." }
             : moveTable(moves, settings, planned),
           ...(ofKind.length === 0 ? [] : [reviewTable(reviews, settings, planned), scrutiniseTable(scrutinise, settings)]),
+          ...(pool.candidates.length === 0 ? [] : [shortlistNotice(pool)]),
         ],
       },
       ...planned.map((candidate, index) => candidateSection(index + 1, candidate, plans[index]!, settings)),
@@ -607,13 +639,14 @@ export const localityReport: ReportKind = {
       sections,
       limits: [
         "Guidelines order and label results. They are heuristics for investigation and decide nothing.",
-        `Three tables list candidates by kind: moves (top ${TOP}), reviews, splits and inlines (top ${TOP_REVIEW}) and scrutinise (top ${TOP_SCRUTINISE}). Each says how many rows it leaves out. Move plans and judgements cover the first ${PLANNED} of the moves, then the reviews and splits. A unit of kind blocked, and a unit of kind move that has blockers, is listed only in the blocked table.`,
+        `Three tables list candidates by kind: moves (top ${TOP}), reviews, splits and inlines (top ${TOP_REVIEW}) and scrutinise (top ${TOP_SCRUTINISE}). Each says how many rows it leaves out. Move plans and judgements cover the shortlisted candidates. A unit of kind blocked, and a unit of kind move that has blockers, is listed only in the blocked table.`,
         "A move plan is a dry run of the proposed move. The report never applies one.",
         "Gain is the net distance a move removes, against the locality.minDistance guideline. It does not say the move is worth its churn.",
         ...(lowConfidence > 0 ? [`${plural(lowConfidence, "candidate")} rest on includes that found no file, so a consumer may be missing and the result is a lower bound.`] : []),
         ...(history === null ? ["No history was read, so co-change evidence is not used."] : history.grade === "weak" ? ["The evidence grade is weak, so history-based evidence is tentative and the structure leads."] : []),
       ],
       slots: slotsFor(planned),
+      pools: [pool],
     });
   },
 };

@@ -513,6 +513,7 @@ body > footer { border-top: 1px solid var(--rule); color: var(--muted); font-siz
 <tr id="cycle-2"><td class="number">2</td><td><a href="#judgement-cycle-2-ac39e9">src/a.ts, src/b.ts</a></td><td class="number">2</td><td>exact</td><td class="number">1</td><td class="number">0</td><td>no</td></tr>
 </tbody>
 </table>
+<aside class="notice notice" role="note"><strong>Notice:</strong> All 2 candidates have a judgement, so nothing was left out to choose them.</aside>
 <table class="ranked">
 <caption>Cycle 1: the breaking set of 1 edge (exact)</caption>
 <thead><tr><th scope="col">Edge to break</th><th scope="col" class="number">Changes touching both sides</th><th scope="col" class="number">File imports</th><th scope="col">Type only</th><th scope="col">Symbols used across it</th></tr></thead>
@@ -596,6 +597,7 @@ body > footer { border-top: 1px solid var(--rule); color: var(--muted); font-siz
 </tbody>
 </table>
 <p class="legend">Guidelines order and label the rows and decide nothing. Revisions per file, to over from 2 (structure.minVolatilityRatio), ▲ marks a value above it; Instability gap in points 20 (structure.minInstabilityGap), ▲ marks a value above it.</p>
+<aside class="notice notice" role="note"><strong>Notice:</strong> All 1 candidate has a judgement, so nothing was left out to choose them.</aside>
 <section class="judgement" id="judgement-against-1-bb74a9">
 <h3>Judgement: dependency 1 (packages/p2/src → packages/p1/src)</h3>
 <p><span class="verdict">Verdict: worth-fixing.</span> The edge carries one call, so it is cheap to move.</p>
@@ -625,13 +627,15 @@ body > footer { border-top: 1px solid var(--rule); color: var(--muted); font-siz
 <h2 id="limits-heading">Limits</h2>
 <ul>
 <li>Guidelines order and label results. They are heuristics for investigation and decide nothing.</li>
-<li>Each list shows up to 5 cycles, 8 dependencies against stability, 15 layer violations, 10 hubs and 15 packages in the stability table, and says how many it leaves out. The chart draws every package it places. The commands print the rest.</li>
+<li>Each table shows up to 5 cycles, 8 dependencies against stability, 15 layer violations, 10 hubs and 15 packages in the stability table, in the order its caption names, and says how many it leaves out. The cycles and dependencies with a judgement are the shortlisted ones. The chart draws every package it places. The commands print the rest.</li>
 <li>Packages are counted from the manifests found. <code>structure cycles --level package</code> has a module for each package that holds production code in a supported language, and the chart places only those that also export enough types and have a dependency in or out.</li>
 <li>Cycles are found at the default level for each language, so a file cycle in Go or C# that stays inside one package or folder is not shown. <code>structure cycles --level</code> shows the other levels.</li>
 <li>Abstractness is measured for packages from the exported interfaces, abstract classes, classes and enums. A package that exports fewer than 3 types (structure.packages.minExportedTypes) has too few for the abstract-to-concrete ratio to mean anything, so it is unplaced: left out of the chart, its table and its zone counts, and counted. Folders have no abstractness, so the chart is of packages and the dependencies against stability are between folders.</li>
 <li>The zones of the chart are geometric. <code>structure packages coupling</code> raises a finding only when a package in a zone also has dependents and changes often.</li>
 <li>The census finds mechanisms by name and shape, so a look-alike can be counted and a custom convention missed.</li>
 <li>The evidence grade is weak, so change stability and the co-change counts are tentative and the static structure should lead.</li>
+<li>Import cycles with a judgement: all 2 candidates.</li>
+<li>Dependencies against stability with a judgement: all 1 candidates.</li>
 </ul>
 <section class="judgement" id="judgement-limits-8a46fd">
 <h3>Judgement: what limits these results</h3>

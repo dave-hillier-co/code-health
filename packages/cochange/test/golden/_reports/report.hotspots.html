@@ -159,7 +159,7 @@ body > footer { border-top: 1px solid var(--rule); color: var(--muted); font-siz
 <li><a href="#summary">What the picture says</a></li>
 <li><a href="#map">Map of the code</a></li>
 <li><a href="#friction">Friction list</a></li>
-<li><a href="#history">History of the top files</a></li>
+<li><a href="#history">History of the shortlisted files</a></li>
 <li><a href="#xray-1">X-Ray: src/core/engine.ts</a></li>
 <li><a href="#limits">Limits</a></li>
 </ul>
@@ -217,6 +217,7 @@ body > footer { border-top: 1px solid var(--rule); color: var(--muted); font-siz
 </tbody>
 </table>
 <p class="legend">Guidelines order and label the rows and decide nothing. Frequency percentile 50 (cochange.hotspotPercentile), ▲ marks a value above it.</p>
+<aside class="notice notice" role="note"><strong>Notice:</strong> All 1 candidate has a judgement, so nothing was left out to choose them.</aside>
 <section class="judgement" id="judgement-engine-ts-c56dab">
 <h3>Judgement: src/core/engine.ts, red flag or code smell</h3>
 <p><span class="verdict">Verdict: none-applies.</span> The file changes often and is deeply nested.</p>
@@ -227,9 +228,9 @@ body > footer { border-top: 1px solid var(--rule); color: var(--muted); font-siz
 </section>
 </section>
 <section id="history" aria-labelledby="history-heading">
-<h2 id="history-heading">History of the top files</h2>
+<h2 id="history-heading">History of the shortlisted files</h2>
 <table class="ranked">
-<caption>Complexity and size of the first friction files across their history (cochange trend). The direction compares the first sample with the last sample only: worsening is a rise of at least the guideline, improving a fall of at least the guideline, and a fall in the last step does not change it</caption>
+<caption>Complexity and size of the shortlisted friction files across their history (cochange trend). The direction compares the first sample with the last sample only: worsening is a rise of at least the guideline, improving a fall of at least the guideline, and a fall in the last step does not change it</caption>
 <thead><tr><th scope="col" class="number">#</th><th scope="col">File</th><th scope="col" class="number">Revisions in history</th><th scope="col">Direction, first sample to last sample</th><th scope="col" class="number">Change in complexity, first sample to last sample (%)</th><th scope="col" class="number">Peak complexity</th><th scope="col" class="number">Lines at first sample</th><th scope="col" class="number">Lines at last sample</th></tr></thead>
 <tbody>
 <tr id="history-engine-ts-e1acc1"><td class="number">1</td><td><a href="#xray-1">src/core/engine.ts</a></td><td class="number">6</td><td>stable</td><td class="number">0</td><td class="number">36</td><td class="number">13</td><td class="number">13</td></tr>
@@ -275,10 +276,11 @@ body > footer { border-top: 1px solid var(--rule); color: var(--muted); font-siz
 <ul>
 <li>Guidelines order and label results. They are heuristics for investigation and decide nothing.</li>
 <li>The friction list is the files at or above the 50th percentile of change frequency (cochange.hotspotPercentile) that have a function above the cognitive complexity guideline (from the stored <code>complexity analyse</code> result). A percentile is a rank among the 4 files ranked, so it moves when files are added.</li>
-<li>The friction list shows 1 of 1 files; the judgement covers the first 1 (cochange.hotspotJudged), the history table covers the first 1 (sparklines of the first 1) and the X-Ray the first 1.</li>
+<li>The friction list table shows 1 of 1 files by hotspot score. The judgements cover the 1 shortlisted files (at most cochange.hotspotJudged), the history table the first 1 of them (sparklines of the first 1) and the X-Ray the first 1.</li>
 <li>The Complexity column is the file's indentation complexity computed by this report; <code>complexity files</code> stores the same figure for this commit.</li>
 <li>Revisions count every commit that touched the file in the window. Landed changes count the merged changes (a pull request, or a commit on the main line) that touched it, so they are fewer than revisions when a change has several commits; the fix share is fixes landed divided by landed changes. A fix is a count of commit messages, not of defects, and fixes in review are fix-like commits made on a branch before it merged.</li>
 <li>The evidence grade is weak, so history-based results are tentative and static signals should lead.</li>
+<li>Friction files with a judgement: all 1 candidates.</li>
 </ul>
 <section class="judgement" id="judgement-limits-8a46fd">
 <h3>Judgement: what limits these results</h3>
