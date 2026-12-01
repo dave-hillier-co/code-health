@@ -8128,7 +8128,7 @@ function partnerIndex(pairs) {
   }
   return index2;
 }
-function briefOutput(context, settings, present2, sources, resolve4) {
+function briefOutput(context, settings, present2, sources, resolve5) {
   const requested = context.positionals;
   if (requested.length === 0) throw usageError("brief needs at least one file path: cochange brief PATH...");
   const limit = partnersOption(context);
@@ -8139,7 +8139,7 @@ function briefOutput(context, settings, present2, sources, resolve4) {
   const { fixConvention } = sources.hotspots.extra;
   const { headDate: anchor } = sources.activity.extra;
   const rows11 = [...new Set(requested.map((raw) => repoRelative(root, raw)))].map((asked) => {
-    const path = present2.has(asked) ? asked : resolve4(asked);
+    const path = present2.has(asked) ? asked : resolve5(asked);
     const exists2 = present2.has(path);
     const activity = activityOf.get(path);
     const frequency = activity?.revisions ?? 0;
@@ -10404,8 +10404,8 @@ __export(report_exports, {
 });
 
 // packages/cli-kit/src/report-command.ts
-import { mkdirSync as mkdirSync5, readFileSync as readFileSync15, writeFileSync as writeFileSync7 } from "node:fs";
-import { dirname as dirname6, resolve as resolve3 } from "node:path";
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync16, writeFileSync as writeFileSync7 } from "node:fs";
+import { dirname as dirname6, resolve as resolve4 } from "node:path";
 
 // packages/report/src/json.ts
 var FLOAT_PRECISION2 = 6;
@@ -11727,17 +11727,17 @@ function treeRows(folders, rootText) {
   const children = /* @__PURE__ */ new Map();
   for (const path of [...nodes].filter((p) => p !== "").sort()) children.set(parentOf(path), [...children.get(parentOf(path)) ?? [], path]);
   const rows11 = [];
-  const emit = (start, shownParent, depth) => {
+  const emit2 = (start, shownParent, depth) => {
     let path = start;
     while (!chosen.has(path) && (children.get(path) ?? []).length === 1) path = children.get(path)[0];
     rows11.push({ path, label: shownParent === "" ? path : path.slice(shownParent.length + 1), depth });
-    for (const child of children.get(path) ?? []) emit(child, path, depth + 1);
+    for (const child of children.get(path) ?? []) emit2(child, path, depth + 1);
   };
   if (chosen.has("")) {
     rows11.push({ path: "", label: rootText, depth: 0 });
-    for (const child of children.get("") ?? []) emit(child, "", 1);
+    for (const child of children.get("") ?? []) emit2(child, "", 1);
   } else {
-    for (const child of children.get("") ?? []) emit(child, "", 0);
+    for (const child of children.get("") ?? []) emit2(child, "", 0);
   }
   return rows11;
 }
@@ -13709,6 +13709,7 @@ function slotsDocument(report) {
     stamp: report.stamp,
     data: { title: report.title, header: report.header, sections: report.sections, limits: report.limits },
     slots: report.slots,
+    ...report.pools === void 0 || report.pools.length === 0 ? {} : { shortlist: report.pools.map((p) => ({ pool: p.id, title: p.title, reviewed: p.reviewed, chosen: p.chosen, of: p.candidates.length })) },
     instructions: "Write notes.json as { stamp, notes }: copy the stamp unchanged, and give each slot id an entry that follows the slot's shape."
   });
 }
@@ -13719,7 +13720,7 @@ import { execFileSync as execFileSync2 } from "node:child_process";
 import { existsSync as existsSync16, mkdirSync as mkdirSync4, readdirSync as readdirSync3, readFileSync as readFileSync13, realpathSync as realpathSync2, renameSync as renameSync5, rmSync as rmSync6, statSync as statSync3, writeFileSync as writeFileSync6 } from "node:fs";
 import { basename as basename3, dirname as dirname4, join as join12, resolve as resolve2 } from "node:path";
 var FORMAT2 = 1;
-var OUTPUT_KEYS = ["slots", "notes", "format", "out", "no-cache"];
+var OUTPUT_KEYS = ["candidates", "slots", "notes", "format", "out", "no-cache"];
 var WATCHED = [".mailmap", ".code-health/identity-decisions.json", ".code-health/local/mailmap", ".code-health/local/identity-decisions.json", ".gitattributes"];
 function git2(cwd, ...args) {
   return execFileSync2("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -13761,7 +13762,7 @@ function real(path) {
 }
 function isClean(context) {
   const root = context.repo.root;
-  const own = [context.values.notes, context.values.out].flatMap((value) => typeof value === "string" ? [real(resolve2(context.cwd, value))] : []);
+  const own = [context.values.notes, context.values.out, context.values.shortlist].flatMap((value) => typeof value === "string" ? [real(resolve2(context.cwd, value))] : []);
   try {
     const entries = execFileSync2("git", ["status", "--porcelain", "-z", "--untracked-files=normal"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter((entry) => entry !== "");
     return entries.every((entry) => entry.startsWith("?? ") && own.includes(real(resolve2(root, entry.slice(3)))));
@@ -13862,8 +13863,129 @@ function readSiblings(out, ownKind, commit) {
   return pages;
 }
 
+// packages/cli-kit/src/report-shortlist.ts
+import { readFileSync as readFileSync15 } from "node:fs";
+import { resolve as resolve3 } from "node:path";
+
+// packages/report/src/shortlist.ts
+var needsShortlist = (pool) => pool.candidates.length > pool.max;
+function shortlistNotice(pool) {
+  const total = pool.candidates.length;
+  const shown2 = pool.chosen.length;
+  if (!pool.reviewed && !needsShortlist(pool)) {
+    return { type: "notice", level: "notice", text: `All ${total} ${total === 1 ? "candidate has" : "candidates have"} a judgement, so nothing was left out to choose them.` };
+  }
+  if (pool.reviewed) {
+    return {
+      type: "notice",
+      level: "notice",
+      text: shown2 === 0 ? `After a review of all ${total} candidates, none was shortlisted. \`${pool.command}\` lists them in the metric order (${pool.order}).` : `Shortlisted after a review of all ${total} candidates: ${shown2 === 1 ? "this one was chosen for what it shows, not for its place" : `these ${shown2} were chosen for what they show, not for their place`} in the metric order (${pool.order})${shown2 === 1 ? "" : ", and are in the order chosen"}. \`${pool.command}\` lists every candidate.`
+    };
+  }
+  return {
+    type: "notice",
+    level: "warning",
+    text: `Not reviewed: ${shown2 === 1 ? "this is the first" : `these are the first ${shown2}`} of ${total} candidates in the metric order (${pool.order}), chosen by that order alone. A place in it is a reason to look, not a finding, and ${shown2 === 1 ? "it may not be the one that matters" : `these may not be the ${shown2} that matter`}. \`${pool.command}\` lists every candidate.`
+  };
+}
+function shortlistLimit(pool) {
+  if (!pool.reviewed && !needsShortlist(pool)) return `${pool.title}: all ${pool.candidates.length} candidates.`;
+  return pool.reviewed ? `${pool.title}: ${pool.chosen.length} of ${pool.candidates.length} candidates, shortlisted after review; the metric order (${pool.order}) did not choose them.` : `${pool.title}: the first ${pool.chosen.length} of ${pool.candidates.length} candidates in the metric order (${pool.order}), not reviewed, so the list says where the metric points and not what matters.`;
+}
+
+// packages/cli-kit/src/report-shortlist.ts
+var choices = /* @__PURE__ */ new WeakMap();
+function readShortlist(value, cwd) {
+  if (value === void 0) return void 0;
+  if (typeof value !== "string" || value === "") throw usageError("--shortlist needs a file, or metric");
+  if (value === "metric") return { kind: "metric" };
+  let document2;
+  try {
+    document2 = JSON.parse(readFileSync15(resolve3(cwd, value), "utf8"));
+  } catch (error) {
+    throw usageError(`cannot read the shortlist file ${value}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const pools = document2?.pools;
+  if (pools === null || typeof pools !== "object" || Array.isArray(pools)) {
+    throw usageError(`the shortlist file ${value} must be { "pools": { "<pool id>": ["<ref>", ...] } }`);
+  }
+  const out = {};
+  for (const [id, refs] of Object.entries(pools)) {
+    if (!Array.isArray(refs) || !refs.every((ref) => typeof ref === "string")) throw usageError(`shortlist pool "${id}" must be a list of refs`);
+    out[id] = refs;
+  }
+  return { kind: "reviewed", pools: out };
+}
+function attachShortlist(context, choice) {
+  if (choice === void 0) return;
+  choices.set(context, choice);
+  choices.set(context.values, choice);
+}
+function shortlistPool(context, spec, ranked) {
+  const choice = choices.get(context) ?? choices.get(context.values);
+  const judged = context.values.judged;
+  if (typeof judged === "string" && /^[1-9][0-9]*$/.test(judged)) spec = { ...spec, max: Number(judged) };
+  const byRef = new Map(ranked.map((item) => [spec.ref(item), item]));
+  const reviewed = choice?.kind === "reviewed";
+  const chosen = reviewed ? [...new Set(choice.pools[spec.id] ?? [])].flatMap((ref) => byRef.get(ref) ?? []).slice(0, spec.max) : ranked.slice(0, spec.max);
+  const pool = {
+    id: spec.id,
+    title: spec.title,
+    order: spec.order,
+    command: spec.command,
+    max: spec.max,
+    task: spec.task,
+    candidates: ranked.map((item) => ({ ref: spec.ref(item), label: spec.label(item), values: spec.values(item) })),
+    chosen: chosen.map(spec.ref),
+    reviewed
+  };
+  return { chosen, pool };
+}
+function shortlistProblems(pools, choice) {
+  if (choice.kind === "metric") return [];
+  const problems = [];
+  const ids = new Set(pools.map((p) => p.id));
+  for (const id of Object.keys(choice.pools)) if (!ids.has(id)) problems.push(`the shortlist names pool "${id}", and this report's pools are ${[...ids].join(", ") || "none"}`);
+  for (const pool of pools) {
+    const refs = choice.pools[pool.id];
+    if (refs === void 0 && pool.candidates.length <= pool.max) continue;
+    if (refs === void 0) {
+      problems.push(`the shortlist has no entry for pool "${pool.id}"; give the refs you chose, or [] when none is worth a judgement`);
+      continue;
+    }
+    if (refs.length > pool.max) problems.push(`pool "${pool.id}" takes at most ${pool.max} refs and the shortlist gives ${refs.length}`);
+    const known = new Set(pool.candidates.map((c2) => c2.ref));
+    const unknown = refs.filter((ref) => !known.has(ref));
+    if (unknown.length > 0) problems.push(`pool "${pool.id}" has no candidate ${unknown.map((ref) => JSON.stringify(ref)).join(", ")}; use refs exactly as --candidates prints them`);
+    const repeated = [...new Set(refs.filter((ref, i) => refs.indexOf(ref) !== i))];
+    if (repeated.length > 0) problems.push(`pool "${pool.id}" lists ${repeated.map((ref) => JSON.stringify(ref)).join(", ")} more than once`);
+  }
+  return problems;
+}
+function candidatesDocument(kind, head, pools) {
+  const choosing = pools.filter(needsShortlist);
+  return {
+    report: kind,
+    head,
+    pools: choosing.map((pool) => ({
+      id: pool.id,
+      title: pool.title,
+      max: pool.max,
+      task: pool.task,
+      order: pool.order,
+      command: pool.command,
+      total: pool.candidates.length,
+      candidates: pool.candidates.map((c2, i) => ({ rank: i + 1, ref: c2.ref, label: c2.label, ...c2.values }))
+    })),
+    instructions: choosing.length === 0 ? "Every judged list of this report shows all its candidates, so there is nothing to choose: run --slots without --shortlist." : 'The candidates are in metric order, which is where to start looking and not a finding. Review every one, not the first few: rule out what the facts show is noise, read the code of the rest, and keep the ones that show something worth acting on or knowing. Write { "pools": { "<pool id>": ["<ref>", ...] } } with at most max refs per pool, in the order the page should show them ([] when none is worth it), then run --slots --shortlist FILE and render with the same --shortlist.'
+  };
+}
+
 // packages/cli-kit/src/report-command.ts
 var protocolOptions = {
+  candidates: { type: "boolean" },
+  shortlist: { type: "string" },
+  judged: { type: "string" },
   slots: { type: "boolean" },
   notes: { type: "string" },
   format: { type: "string" },
@@ -13872,6 +13994,9 @@ var protocolOptions = {
   "no-cache": { type: "boolean" }
 };
 var protocolOptionHelp = {
+  candidates: "print every candidate of the report's judged lists, in metric order, to review before choosing a shortlist",
+  judged: "the most candidates each judged list holds, in place of the report's own number",
+  shortlist: "the shortlist file, { pools: { <pool id>: [refs] } }, chosen after reviewing --candidates; or metric, to take the metric's first few and say on the page they were not reviewed",
   slots: "print the report's data and judgement slots as JSON",
   notes: "the notes file to render: { stamp, notes }, with one entry per slot id",
   format: "html or md. md without --notes is a data-only draft; html needs --notes",
@@ -13898,22 +14023,36 @@ function reportCommand(kinds) {
       const kind = kinds[name19];
       if (kind === void 0) throw usageError(`unknown report "${name19}"; reports: ${names2.join(", ")}`);
       const request = readRequest(context);
-      const own = { ...context, positionals: args };
-      const build = await cachedBuild(own, name19, kind.dependsOn === void 0 ? void 0 : () => kind.dependsOn(own), async () => kind.build(own));
+      readJudged(context.values.judged);
+      const choice = request.candidates ? void 0 : readShortlist(context.values.shortlist, context.cwd);
+      const values = request.candidates ? Object.fromEntries(Object.entries(context.values).filter(([key]) => key !== "shortlist")) : context.values;
+      const own = { ...context, positionals: args, values };
+      attachShortlist(own, choice);
+      const dependsOn = kind.dependsOn === void 0 && choice === void 0 ? void 0 : async () => ({ kind: kind.dependsOn === void 0 ? null : await kind.dependsOn(own), shortlist: choice ?? null });
+      const build = await cachedBuild(own, name19, dependsOn, async () => kind.build(own));
+      const pools = (build.pools ?? []).filter((p) => p.candidates.length > 0);
+      const choosing = pools.filter(needsShortlist);
+      if (request.candidates) return emit(serialise(candidatesDocument(name19, context.repo.head, pools)), request, context.cwd);
+      if (choosing.length > 0 && (request.slots || request.notes !== void 0) && choice === void 0) {
+        throw usageError(
+          `the ${name19} report judges ${choosing.map((p) => `${p.title.toLowerCase()} (${p.max} of ${p.candidates.length})`).join(" and ")}, chosen from many candidates. A metric's first few are not a finding: run --candidates, review every candidate, write a shortlist file, and pass it with --shortlist FILE to --slots and to the render (--shortlist metric takes the metric's first few, and the page says they were not reviewed)`
+        );
+      }
+      if (choice !== void 0) {
+        const problems = shortlistProblems(pools, choice);
+        if (problems.length > 0) throw usageError(`the shortlist cannot be used:
+- ${problems.join("\n- ")}`);
+      }
       const report = {
         ...build,
+        limits: [...build.limits, ...pools.map(shortlistLimit)],
         kind: name19,
         header: { repo: repoName(context.repo.root), commit: context.repo.head, date: context.repo.headCommitDate.slice(0, 10), configHash: context.config.hash, ...build.header },
-        stamp: makeStamp(name19, context.repo.head, context.config.hash, build.inputs)
+        stamp: makeStamp(name19, context.repo.head, context.config.hash, pools.length === 0 ? build.inputs : { ...build.inputs, shortlist: JSON.parse(canonical2(pools.map((p) => ({ pool: p.id, chosen: p.chosen, reviewed: p.reviewed })))) })
       };
       try {
         const text6 = request.slots ? serialise(slotsDocument(report)) : produce(report, request, context.cwd);
-        if (request.out === void 0) return { results: [], text: text6 };
-        const file = resolve3(context.cwd, request.out);
-        mkdirSync5(dirname6(file), { recursive: true });
-        writeFileSync7(file, text6);
-        return { results: [], text: `wrote ${request.out}
-` };
+        return emit(text6, request, context.cwd);
       } catch (error) {
         if (error instanceof ReportError) throw usageError(error.message);
         throw error;
@@ -13921,8 +14060,20 @@ function reportCommand(kinds) {
     }
   };
 }
+function readJudged(value) {
+  if (value === void 0) return;
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value)) throw usageError(`--judged must be a whole number from 1, got "${String(value)}"`);
+}
+function emit(text6, request, cwd) {
+  if (request.out === void 0) return { results: [], text: text6 };
+  const file = resolve4(cwd, request.out);
+  mkdirSync5(dirname6(file), { recursive: true });
+  writeFileSync7(file, text6);
+  return { results: [], text: `wrote ${request.out}
+` };
+}
 function readRequest(context) {
-  const { slots: slots5, notes: notes4, format: format2, out, compact } = context.values;
+  const { candidates, slots: slots5, notes: notes4, format: format2, out, compact } = context.values;
   const text6 = (value, option) => {
     if (value === void 0) return void 0;
     if (typeof value !== "string" || value === "") throw usageError(`--${option} needs a value`);
@@ -13930,7 +14081,11 @@ function readRequest(context) {
   };
   const chosen = text6(format2, "format");
   if (chosen !== void 0 && chosen !== "html" && chosen !== "md") throw usageError(`--format must be html or md, got "${chosen}"`);
-  const request = { slots: slots5 === true, notes: text6(notes4, "notes"), format: chosen, out: text6(out, "out"), compact: compact === true };
+  const request = { candidates: candidates === true, slots: slots5 === true, notes: text6(notes4, "notes"), format: chosen, out: text6(out, "out"), compact: compact === true };
+  if (request.candidates) {
+    if (request.slots || request.notes !== void 0 || request.format !== void 0 || request.compact) throw usageError("--candidates prints the candidates and takes no --slots, --notes, --format or --compact");
+    return request;
+  }
   if (request.slots) {
     if (request.notes !== void 0 || request.format !== void 0 || request.compact) throw usageError("--slots prints the slots and takes no --notes, --format or --compact");
   } else if (request.notes === void 0 && request.format !== "md") {
@@ -13942,12 +14097,12 @@ function readRequest(context) {
   return request;
 }
 function produce(report, request, cwd) {
-  const siblings = readSiblings(request.out === void 0 ? void 0 : resolve3(cwd, request.out), report.kind, report.header.commit);
+  const siblings = readSiblings(request.out === void 0 ? void 0 : resolve4(cwd, request.out), report.kind, report.header.commit);
   const format2 = request.format ?? "md";
   if (request.notes === void 0) return renderReport(report, format2, void 0, { compact: request.compact });
   let document2;
   try {
-    document2 = JSON.parse(readFileSync15(resolve3(cwd, request.notes), "utf8"));
+    document2 = JSON.parse(readFileSync16(resolve4(cwd, request.notes), "utf8"));
   } catch (error) {
     throw new ReportError(`cannot read the notes file ${request.notes}: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -13969,7 +14124,7 @@ function percentTextOfCounts(part, whole) {
 
 // packages/cochange/src/reports/change.ts
 import { createHash as createHash14 } from "node:crypto";
-import { readFileSync as readFileSync22 } from "node:fs";
+import { readFileSync as readFileSync23 } from "node:fs";
 import { isAbsolute as isAbsolute6, join as join19 } from "node:path";
 
 // packages/history/src/report-header.ts
@@ -14576,12 +14731,12 @@ async function extractChange(root, view, range2, worktree, options) {
 }
 
 // packages/cochange/src/risk/abandonment-report.ts
-import { existsSync as existsSync19, readFileSync as readFileSync16 } from "node:fs";
+import { existsSync as existsSync19, readFileSync as readFileSync17 } from "node:fs";
 function readAbandonmentReport(root, head, config, overridesStamp) {
   const file = reportPath2(root, REPORT);
   if (!existsSync19(file)) return null;
   try {
-    const document2 = JSON.parse(readFileSync16(file, "utf8"));
+    const document2 = JSON.parse(readFileSync17(file, "utf8"));
     if (document2.tool !== "cochange" || document2.command !== REPORT) return null;
     if (document2.repo?.head !== head || document2.repo?.dirty !== false || document2.config !== config) return null;
     if (document2.inputs?.mode !== "rate" || (document2.inputs.overrides?.hash ?? null) !== overridesStamp) return null;
@@ -14695,12 +14850,12 @@ function measurement2(evidence, files, unknown, baseline, margin) {
 }
 
 // packages/cochange/src/risk/composition.ts
-import { existsSync as existsSync20, readFileSync as readFileSync18 } from "node:fs";
+import { existsSync as existsSync20, readFileSync as readFileSync19 } from "node:fs";
 import { join as join16 } from "node:path";
 
 // packages/cochange/src/risk/evidence-inputs.ts
 import { createHash as createHash12 } from "node:crypto";
-import { readFileSync as readFileSync17 } from "node:fs";
+import { readFileSync as readFileSync18 } from "node:fs";
 import { isAbsolute as isAbsolute4, join as join15 } from "node:path";
 var NO_EVIDENCE = { complexity: null, structure: null, stamps: [] };
 function readEvidence(root, files, change3) {
@@ -14711,7 +14866,7 @@ function readEvidence(root, files, change3) {
     const path = isAbsolute4(file) ? file : join15(root, file);
     let text6;
     try {
-      text6 = readFileSync17(path, "utf8");
+      text6 = readFileSync18(path, "utf8");
     } catch {
       throw usageError(`--evidence ${file}: cannot read it (a relative path is taken from the repository root)`);
     }
@@ -14844,7 +14999,7 @@ async function complexityDelta(root, change3, risk, evidence, isTest) {
 }
 function readWorktree(root, path) {
   try {
-    return readFileSync18(join16(root, path), "utf8");
+    return readFileSync19(join16(root, path), "utf8");
   } catch {
     return void 0;
   }
@@ -14853,7 +15008,7 @@ function readLocalityFanIn(root, head) {
   const file = reportPath2(root, "analyse", "locality");
   if (!existsSync20(file)) return null;
   try {
-    const document2 = JSON.parse(readFileSync18(file, "utf8"));
+    const document2 = JSON.parse(readFileSync19(file, "utf8"));
     if (document2.tool !== "locality" || document2.command !== "analyse") return null;
     if (document2.repo?.head !== head || document2.repo?.dirty !== false) return null;
     if (!Array.isArray(document2.results) || typeof document2.config !== "string") return null;
@@ -15197,7 +15352,7 @@ function chronologicalPass(changes, context, options) {
 }
 
 // packages/cochange/src/risk/manifest-edit.ts
-import { readFileSync as readFileSync19 } from "node:fs";
+import { readFileSync as readFileSync20 } from "node:fs";
 import { join as join17 } from "node:path";
 var MANIFEST_NAMES = /* @__PURE__ */ new Set(["package.json", "Cargo.toml", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "pyproject.toml", "requirements.txt", "Gemfile", "composer.json"]);
 var MANIFEST_EXTENSIONS = [".csproj", ".fsproj", ".vbproj"];
@@ -15233,7 +15388,7 @@ async function sides(root, change3, path, oldPath) {
   let after;
   if (change3.worktree) {
     try {
-      after = readFileSync19(join17(root, path), "utf8");
+      after = readFileSync20(join17(root, path), "utf8");
     } catch {
       after = void 0;
     }
@@ -15729,13 +15884,13 @@ function levelResult(assessed, placement, stored, behind) {
 }
 
 // packages/cochange/src/risk/stored-backtest.ts
-import { existsSync as existsSync21, readFileSync as readFileSync20 } from "node:fs";
+import { existsSync as existsSync21, readFileSync as readFileSync21 } from "node:fs";
 var BACKTEST_REPORT = "risk-backtest";
 function readStoredBacktest(root, configHash) {
   const file = reportPath2(root, BACKTEST_REPORT);
   if (!existsSync21(file)) return null;
   try {
-    const document2 = JSON.parse(readFileSync20(file, "utf8"));
+    const document2 = JSON.parse(readFileSync21(file, "utf8"));
     const results = document2.results;
     if (document2.tool !== TOOL2 || document2.command !== BACKTEST_REPORT || document2.config !== configHash) return null;
     if (typeof document2.repo?.head !== "string" || results?.kind !== "backtest" || !results.separation) return null;
@@ -15754,7 +15909,7 @@ function readStoredBacktest(root, configHash) {
 
 // packages/cochange/src/reports/change-evidence.ts
 import { createHash as createHash13 } from "node:crypto";
-import { readFileSync as readFileSync21 } from "node:fs";
+import { readFileSync as readFileSync22 } from "node:fs";
 import { isAbsolute as isAbsolute5, join as join18 } from "node:path";
 var NO_CHANGE_EVIDENCE = { files: [], complexity: null, structure: null, forAssessment: [] };
 var text2 = (value) => typeof value === "string" ? value : "";
@@ -15769,7 +15924,7 @@ function readChangeEvidence(root, files, change3) {
     const path = isAbsolute5(file) ? file : join18(root, file);
     let content;
     try {
-      content = readFileSync21(path, "utf8");
+      content = readFileSync22(path, "utf8");
     } catch {
       throw usageError(`--evidence ${file}: cannot read it (a relative path is taken from the repository root)`);
     }
@@ -16345,7 +16500,7 @@ var change2 = {
     const resolved = await resolveRange(context.repo.root, { range: context.positionals[0], mainBranch: readRiskSettings(context.config).mainBranch, worktree: false });
     const files = evidenceFiles(context).map((file) => {
       try {
-        return createHash14("sha256").update(readFileSync22(isAbsolute6(file) ? file : join19(context.repo.root, file))).digest("hex");
+        return createHash14("sha256").update(readFileSync23(isAbsolute6(file) ? file : join19(context.repo.root, file))).digest("hex");
       } catch {
         return null;
       }
@@ -16498,14 +16653,14 @@ function componentMatrixBlocks(result, minSupport) {
 }
 
 // packages/cochange/src/sibling-reports.ts
-import { existsSync as existsSync22, readFileSync as readFileSync23 } from "node:fs";
+import { existsSync as existsSync22, readFileSync as readFileSync24 } from "node:fs";
 var ENVELOPE2 = /* @__PURE__ */ new Set(["schemaVersion", "tool", "command", "repo", "config", "inputs", "results", "truncated", "meta"]);
 function readSiblingResult(root, tool, command18, head) {
   const file = reportPath(root, tool, command18);
   if (!existsSync22(file)) return void 0;
   let document2;
   try {
-    document2 = JSON.parse(readFileSync23(file, "utf8"));
+    document2 = JSON.parse(readFileSync24(file, "utf8"));
   } catch {
     return void 0;
   }
@@ -16944,7 +17099,7 @@ function limitsOf2(evidence, settings, previous, hiddenMissing) {
   ];
 }
 var coupling = {
-  summary: "A matrix of the co-change between components, grouped by tree, then a matrix of the clustered files, coupled pairs with their trend, sum of coupling per file, clusters and hidden coupling, with a judgement of each top pair",
+  summary: "A matrix of the co-change between components, grouped by tree, then a matrix of the clustered files, coupled pairs with their trend, sum of coupling per file, clusters and hidden coupling, with a judgement of each shortlisted pair",
   options: { ...windowOptions, "no-refresh": { type: "boolean" }, ...noCacheOption },
   optionHelp: {
     since: "analyse history from this date (ISO 8601); needed on a shallow clone",
@@ -16969,18 +17124,42 @@ var coupling = {
     const production = classified.filter((c2) => c2.reason === null).map((c2) => c2.row);
     const expected = classified.filter((c2) => c2.reason !== null);
     const sums = sumsOf(production);
-    const judged = production.slice(0, JUDGED_PAIRS);
+    const { chosen: judged, pool } = shortlistPool(
+      context,
+      {
+        id: "pairs",
+        title: "Coupled pairs with a judgement",
+        order: "degree, then shared changes, then path, with pairs under the degree guideline last",
+        command: "cochange coupling --limit all",
+        max: JUDGED_PAIRS,
+        task: "Shortlist the pairs whose co-change says something about the design: files that keep changing together across many separate changes, far apart in the tree or with no import between them, and still coupled recently. Leave out pairs carried by one bulk change, a shared registry or list everyone appends to, generated or data files, and pairs that only reflect a file and its obvious sibling.",
+        ref: pairRef,
+        label: (row2) => `${row2.path} and ${row2.with}`,
+        values: (row2) => ({
+          degree: row2.degree,
+          support: row2.support,
+          confidence: row2.confidence,
+          reverseConfidence: row2.reverseConfidence,
+          distance: row2.distance,
+          trend: row2.trend,
+          previousDegree: row2.previousDegree,
+          findings: row2.findings.join(", ") || null
+        })
+      },
+      production
+    );
     const excluded = excludedCounts(extra.filtersApplied, droppedCounts(), builtinOmissions(), { leftOutOf: "the rankings", oversizedNote: "counted on neither side of any ratio" });
     const inputs = pairOutput.inputs;
     const withTrend = trendOf2(previous);
     const thin = rows11.length < FEW_PAIRS;
     const components2 = await componentCoupling(context, inputs.minSupport);
     const below = thin ? await pairsBelowFloor(context, inputs.minSupport) : [];
-    const tie = tieNotice(production, JUDGED_PAIRS);
+    const tie = pool.reviewed ? null : tieNotice(production, JUDGED_PAIRS);
     const pairsHeading = [
       ...thin ? thinBlocks(rows11.length, inputs.minSupport, below) : [],
       ...rows11.length === 0 ? [] : [
         ...pairsSection(production, rows11.length, guideline, withTrend, new Set(sums.slice(0, TOP_FILES).map((s) => s.file))),
+        ...production.length === 0 ? [] : [shortlistNotice(pool)],
         ...tie === null ? [] : [tie],
         ...judged.map((_, i) => ({ type: "judgement", slot: `pair-${i + 1}` })),
         ...expectedSection(expected, guideline),
@@ -17013,7 +17192,8 @@ var coupling = {
         { id: "excluded", heading: "What was excluded", blocks: [excludedBlock(excluded)] }
       ],
       limits: limitsOf2(evidence, { minSupport: inputs.minSupport, tolerance: settings.couplingTrendTolerance }, previous, hidden.read === null),
-      slots: slots(judged)
+      slots: slots(judged),
+      pools: [pool]
     });
   }
 };
@@ -17302,7 +17482,8 @@ function mapBlocks(rows11, code, marked2) {
   if (absent > 0) blocks.push({ type: "notice", level: "limit", text: `${absent} ranked files have no text lines to size and are not in the map.` });
   return blocks;
 }
-function frictionBlocks(friction, shown2, judged, percentile2, basis2, complexityLabel, considered, judgedGuideline, historyPaths) {
+function frictionBlocks(friction, shown2, judged, pool, percentile2, basis2, complexityLabel, considered, historyPaths) {
+  const xrayIndex = new Map(judged.slice(0, XRAY_FILES).map(({ row: row2 }, i) => [row2.path, i]));
   const byFunctions = basis2 === "functions";
   const table = capRows(
     {
@@ -17312,7 +17493,10 @@ function frictionBlocks(friction, shown2, judged, percentile2, basis2, complexit
       emptyText: "No file is on the friction list.",
       rowIds: shown2.map(({ row: row2 }) => frictionId(row2.path)),
       // A file with an X-Ray section links to it, one with only a history row to that row.
-      cellHrefs: shown2.map(({ row: row2 }, i) => i < XRAY_FILES ? { path: pageHref(xrayId(i)) } : historyPaths.has(row2.path) ? { path: pageHref(historyId(row2.path)) } : {}),
+      cellHrefs: shown2.map(({ row: row2 }) => {
+        const xray = xrayIndex.get(row2.path);
+        return xray !== void 0 ? { path: pageHref(xrayId(xray)) } : historyPaths.has(row2.path) ? { path: pageHref(historyId(row2.path)) } : {};
+      }),
       columns: [
         { key: "path", label: "File" },
         { key: "revisions", label: "Revisions", align: "right" },
@@ -17350,7 +17534,7 @@ function frictionBlocks(friction, shown2, judged, percentile2, basis2, complexit
     { type: "paragraph", text: `${friction.length} of ${considered} files are in the top ${100 - percentile2} percent in change frequency and are complex. ${how} The list is ordered by hotspot score.` },
     { type: "ranked-table", ...table }
   ];
-  if (friction.length > judged.length) blocks.push({ type: "paragraph", text: `The first ${judged.length} files have a judgement (cochange.hotspotJudged is ${judgedGuideline}, a guideline for the length of the page); the other ${friction.length - judged.length} are in the table only.` });
+  blocks.push(shortlistNotice(pool));
   for (const { row: row2 } of judged) {
     blocks.push({ type: "judgement", slot: `flag:${row2.path}` }, { type: "judgement", slot: `recommend:${row2.path}` });
   }
@@ -17364,17 +17548,17 @@ async function trendOf3(context, path) {
     return void 0;
   }
 }
-function historyBlocks(trends, paths, omitted2) {
+function historyBlocks(trends, paths, omitted2, xrayPaths) {
   const found = trends.flatMap((t) => t === void 0 ? [] : [t]);
   const blocks = [
     {
       type: "ranked-table",
-      caption: "Complexity and size of the first friction files across their history (cochange trend). The direction compares the first sample with the last sample only: worsening is a rise of at least the guideline, improving a fall of at least the guideline, and a fall in the last step does not change it",
+      caption: "Complexity and size of the shortlisted friction files across their history (cochange trend). The direction compares the first sample with the last sample only: worsening is a rise of at least the guideline, improving a fall of at least the guideline, and a fall in the last step does not change it",
       noun: "friction files",
       total: paths.length + omitted2,
       emptyText: "No friction file has a history to sample.",
       rowIds: found.map((t) => historyId(t.path)),
-      cellHrefs: found.map((t) => paths.indexOf(t.path) < XRAY_FILES ? { path: pageHref(xrayId(paths.indexOf(t.path))) } : {}),
+      cellHrefs: found.map((t) => xrayPaths.includes(t.path) ? { path: pageHref(xrayId(xrayPaths.indexOf(t.path))) } : {}),
       columns: [
         { key: "path", label: "File" },
         { key: "revisions", label: "Revisions in history", align: "right" },
@@ -17439,9 +17623,9 @@ function xrayFunctions(path, analyse, fixes) {
     };
   });
 }
-function xraySections(shown2, analyse, fixes) {
-  const files = shown2.slice(0, XRAY_FILES);
-  if (files.length === 0) return [{ id: "xray", heading: "X-Ray", blocks: [{ type: "notice", level: "notice", text: "No file is on the friction list, so there is no file to X-Ray." }] }];
+function xraySections(judged, analyse, fixes) {
+  const files = judged.slice(0, XRAY_FILES);
+  if (files.length === 0) return [{ id: "xray", heading: "X-Ray", blocks: [{ type: "notice", level: "notice", text: "No friction file has a judgement, so there is no file to X-Ray." }] }];
   const missing = [
     ...analyse === void 0 ? [{ type: "notice", level: "notice", text: xrayRunLines("complexity analyse result", "complexity analyse") }] : [],
     ...fixes === void 0 ? [{ type: "notice", level: "notice", text: xrayRunLines("complexity fixes result", "complexity fixes") }] : []
@@ -17505,13 +17689,13 @@ function top(context) {
   return parsed;
 }
 var hotspots = {
-  summary: "Where change and complexity meet: a treemap of the code, the friction list with each file's history, and an X-Ray of the top files, with a judgement of each file",
+  summary: "Where change and complexity meet: a treemap of the code, the friction list with each file's history, and an X-Ray of the shortlisted files, with a judgement of each",
   options: { ...windowOptions, "no-refresh": { type: "boolean" }, top: { type: "string" }, ...noCacheOption },
   optionHelp: {
     since: "analyse history from this date (ISO 8601); needed on a shallow clone",
     until: "analyse history up to this date (ISO 8601, exclusive)",
     "no-refresh": "read the history cache without bringing it up to date",
-    top: `files in the friction list (default ${DEFAULT_FRICTION}); the first cochange.hotspotJudged get judgement slots, the first ${TREND_FILES} a history and the first ${XRAY_FILES} an X-Ray`,
+    top: `files in the friction list table (default ${DEFAULT_FRICTION}); up to cochange.hotspotJudged shortlisted files get judgement slots, the first ${TREND_FILES} of them a history and the first ${XRAY_FILES} an X-Ray`,
     "no-cache": "compute the hotspot ranking again instead of reading the stored one"
   },
   /** The stored complexity results the page reads: the friction list, the X-Ray and the fix figures change when one is stored or replaced. */
@@ -17541,8 +17725,33 @@ var hotspots = {
     const fixes = readSiblingResult(root, "complexity", "fixes", head);
     const { all: friction, basis: basis2 } = frictionOf(rows11, percentile2, cognitiveAbove(analyse));
     const shown2 = friction.slice(0, limit);
-    const judged = shown2.slice(0, settings.hotspotJudged);
-    const trendPaths = shown2.slice(0, TREND_FILES).map((f) => f.row.path);
+    const { chosen: judged, pool } = shortlistPool(
+      context,
+      {
+        id: "judged",
+        title: "Friction files with a judgement",
+        order: "hotspot score (change frequency weighted by complexity), highest first",
+        command: "cochange hotspots --limit all",
+        max: settings.hotspotJudged,
+        task: "Shortlist the files where change effort is real and ongoing in code that is hard to change: many revisions spread over the window and recent, by several changes rather than one, in code whose complexity a reader pays for. Leave out generated, data, fixture, configuration and lockfile-like files, files whose revisions come from one mechanical change (a rename, a format, a bulk edit), files being retired or replaced, and files that are long but simple.",
+        ref: (f) => f.row.path,
+        label: (f) => f.row.path,
+        values: ({ row: row2, frequencyPercentile, complexityPercentile, functionsAbove }) => ({
+          revisions: row2.frequency,
+          frequencyPercentile,
+          complexity: row2.complexity,
+          complexityPercentile,
+          functionsAbove,
+          lastChanged: isoDate2(row2.lastChanged),
+          landedChanges: row2.landedChanges,
+          fixes: row2.fixes,
+          fixShare: row2.fixShare === null ? null : percentOf(row2.fixShare),
+          flag: row2.recommendation
+        })
+      },
+      friction
+    );
+    const trendPaths = judged.slice(0, TREND_FILES).map((f) => f.row.path);
     const trends = await Promise.all(trendPaths.map((path) => trendOf3(context, path)));
     const complexityLabel = extra.complexitySource === "complexity-report" ? "Complexity (complexity files)" : "Complexity (indentation)";
     const inputs = output.inputs ?? {};
@@ -17554,11 +17763,11 @@ var hotspots = {
         id: "friction",
         heading: "Friction list",
         blocks: friction.length === 0 ? [{ type: "notice", level: "notice", text: basis2 === "functions" ? `No file in the top ${100 - percentile2} percent of change frequency among the ${rows11.length} files ranked has a function above the cognitive guideline.` : `No file is in the top ${100 - percentile2} percent of both change frequency and complexity among the ${rows11.length} files ranked.` }] : [
-          ...frictionBlocks(friction, shown2, judged, percentile2, basis2, complexityLabel, rows11.length, settings.hotspotJudged, new Set(trends.flatMap((t) => t === void 0 ? [] : [t.path])))
+          ...frictionBlocks(friction, shown2, judged, pool, percentile2, basis2, complexityLabel, rows11.length, new Set(trends.flatMap((t) => t === void 0 ? [] : [t.path])))
         ]
       },
-      { id: "history", heading: "History of the top files", blocks: trendPaths.length === 0 ? [{ type: "notice", level: "notice", text: "There is no friction file to draw." }] : historyBlocks(trends, trendPaths, Math.max(0, shown2.length - trendPaths.length)) },
-      ...xraySections(shown2, analyse, fixes)
+      { id: "history", heading: "History of the shortlisted files", blocks: trendPaths.length === 0 ? [{ type: "notice", level: "notice", text: "No friction file has a judgement, so there is no history to draw." }] : historyBlocks(trends, trendPaths, Math.max(0, judged.length - trendPaths.length), judged.slice(0, XRAY_FILES).map((f) => f.row.path)) },
+      ...xraySections(judged, analyse, fixes)
     ];
     return dropEmptySlots({
       title: "Hotspots",
@@ -17578,7 +17787,7 @@ var hotspots = {
       limits: [
         "Guidelines order and label results. They are heuristics for investigation and decide nothing.",
         basis2 === "functions" ? `The friction list is the files at or above the ${percentile2}th percentile of change frequency (cochange.hotspotPercentile) that have a function above the cognitive complexity guideline (from the stored \`complexity analyse\` result). A percentile is a rank among the ${rows11.length} files ranked, so it moves when files are added.` : `The friction list is the files at or above the ${percentile2}th percentile (cochange.hotspotPercentile) of both change frequency and complexity, because no stored \`complexity analyse\` result covers this commit; run \`complexity analyse\` and this report again to list files with a function above the cognitive guideline instead. A percentile is a rank among the ${rows11.length} files ranked, so it moves when files are added.`,
-        `The friction list shows ${shown2.length} of ${friction.length} files; the judgement covers the first ${judged.length} (cochange.hotspotJudged), the history table covers the first ${Math.min(TREND_FILES, shown2.length)} (sparklines of the first ${Math.min(SPARKLINES, shown2.length)}) and the X-Ray the first ${Math.min(XRAY_FILES, shown2.length)}.`,
+        `The friction list table shows ${shown2.length} of ${friction.length} files by hotspot score. The judgements cover the ${judged.length} shortlisted files (at most cochange.hotspotJudged), the history table the first ${Math.min(TREND_FILES, judged.length)} of them (sparklines of the first ${Math.min(SPARKLINES, judged.length)}) and the X-Ray the first ${Math.min(XRAY_FILES, judged.length)}.`,
         extra.complexitySource === "indentation" ? "The Complexity column is the file's indentation complexity computed by this report; `complexity files` stores the same figure for this commit." : "The Complexity column is the file's indentation complexity from the stored `complexity files` result.",
         "Revisions count every commit that touched the file in the window. Landed changes count the merged changes (a pull request, or a commit on the main line) that touched it, so they are fewer than revisions when a change has several commits; the fix share is fixes landed divided by landed changes. A fix is a count of commit messages, not of defects, and fixes in review are fix-like commits made on a branch before it merged.",
         ...evidence.grade === "weak" ? ["The evidence grade is weak, so history-based results are tentative and static signals should lead."] : [],
@@ -17586,7 +17795,8 @@ var hotspots = {
         ...evidence.commitSize.shifted ? ["A change of merge policy shifts what a commit means, so compare windows within one policy."] : [],
         ...analyse === void 0 || fixes === void 0 ? ["The X-Ray reads the complexity plugin's stored results and never computes them; a missing one is named in the section."] : []
       ],
-      slots: slots2(judged)
+      slots: slots2(judged),
+      pools: [pool]
     });
   }
 };
@@ -18963,9 +19173,9 @@ async function runBacktest(context, history) {
 // packages/cochange/src/risk/identity.ts
 import { execFile } from "node:child_process";
 function configValue(root, key) {
-  return new Promise((resolve4) => {
+  return new Promise((resolve5) => {
     execFile("git", ["config", "--get", key], { cwd: root, encoding: "utf8", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } }, (error, stdout) => {
-      resolve4(error ? "" : stdout.trim());
+      resolve5(error ? "" : stdout.trim());
     });
   });
 }

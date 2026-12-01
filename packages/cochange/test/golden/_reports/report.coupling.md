@@ -49,6 +49,8 @@ The table lists the cells that have a value or a mark, in row order then column 
 
 _Guidelines order and label the rows and decide nothing. Degree (%) 30 (cochange.minDegree), ▲ marks a value above it._
 
+> **Notice:** All 3 candidates have a judgement, so nothing was left out to choose them.
+
 **Judgement: pair 1**
 
 **src/search/index.ts and src/search/ranking.ts**: Verdict: real-locality-review. Shared design decision: the two files change in one commit.
@@ -156,6 +158,7 @@ _Guidelines order and label the rows and decide nothing. Degree (%) 30 (cochange
 - The evidence grade is weak, so history-based results are tentative and static signals should lead.
 - A change of merge policy shifts what a commit means, so compare windows within one policy.
 - Hidden coupling is read from structure's stored result and never computed here, so none is shown until `structure hidden` has run for this commit.
+- Coupled pairs with a judgement: all 3 candidates.
 
 **Judgement: what limits these results**
 

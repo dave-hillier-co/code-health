@@ -78,7 +78,7 @@ test("a Go file moved into a folder with no Go file keeps its package name, so a
 });
 
 test("the report lists one move into a folder with no Go file and counts the other as left out", async () => {
-  const run = await runLocality(repo.path, ["report", "locality", "--slots"]);
+  const run = await runLocality(repo.path, ["report", "locality", "--slots", "--shortlist", "metric"]);
   expect(run.code).toBe(0);
   const text = run.stdout;
   const planned = (JSON.parse(text).slots as { about: { ref: string } }[]).map((slot) => slot.about.ref);

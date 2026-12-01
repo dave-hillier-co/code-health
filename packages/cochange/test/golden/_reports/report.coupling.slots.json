@@ -23,7 +23,8 @@
       "The trend compares each pair's degree with its degree in the previous window of the same length (2024-01-01 to 2024-12-31, 46 eligible changes). A pair that was young or rare then has a noisy earlier degree, and stable means a change of at most 10 points.",
       "The evidence grade is weak, so history-based results are tentative and static signals should lead.",
       "A change of merge policy shifts what a commit means, so compare windows within one policy.",
-      "Hidden coupling is read from structure's stored result and never computed here, so none is shown until `structure hidden` has run for this commit."
+      "Hidden coupling is read from structure's stored result and never computed here, so none is shown until `structure hidden` has run for this commit.",
+      "Coupled pairs with a judgement: all 3 candidates."
     ],
     "sections": [
       {
@@ -504,6 +505,11 @@
             "type": "ranked-table"
           },
           {
+            "level": "notice",
+            "text": "All 3 candidates have a judgement, so nothing was left out to choose them.",
+            "type": "notice"
+          },
+          {
             "slot": "pair-1",
             "type": "judgement"
           },
@@ -900,6 +906,19 @@
   "instructions": "Write notes.json as { stamp, notes }: copy the stamp unchanged, and give each slot id an entry that follows the slot's shape.",
   "protocol": 1,
   "report": "coupling",
+  "shortlist": [
+    {
+      "chosen": [
+        "src/search/index.ts <-> src/search/ranking.ts",
+        "src/api/orders.ts <-> src/web/orders-view.ts",
+        "src/config/flags.ts <-> src/runtime/flags.ts"
+      ],
+      "of": 3,
+      "pool": "pairs",
+      "reviewed": false,
+      "title": "Coupled pairs with a judgement"
+    }
+  ],
   "slots": [
     {
       "about": {
@@ -990,6 +1009,17 @@
       "componentMap": "inferred",
       "degreeGuideline": 30,
       "minSupport": 5,
+      "shortlist": [
+        {
+          "chosen": [
+            "src/search/index.ts <-> src/search/ranking.ts",
+            "src/api/orders.ts <-> src/web/orders-view.ts",
+            "src/config/flags.ts <-> src/runtime/flags.ts"
+          ],
+          "pool": "pairs",
+          "reviewed": false
+        }
+      ],
       "since": null,
       "storedResultsRead": [],
       "trendTolerance": 10,

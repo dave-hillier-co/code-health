@@ -11,11 +11,11 @@ import type { CommandContext } from "./run-cli.ts";
  * `--slots` computed it. A build is reused only when everything it can depend on is the same as when it was
  * computed:
  *
- * - the kind, its positional arguments, its option values (`--slots`, `--notes`, `--format`, `--out` and `--no-cache` left out), the
+ * - the kind, its positional arguments, its option values (`--candidates`, `--slots`, `--notes`, `--format`, `--out` and `--no-cache` left out), the
  *   directory the command ran from, and `ReportKind.dependsOn`: the file name of the entry;
  * - HEAD, the config hash, and the code that built it (`codeIdentity`: a content hash of the bundle files, or the size and modification time of the source files);
  * - a clean working tree: no edit to a tracked file and no untracked file that is not ignored (except the files
- *   named by `--notes` and `--out`), because the analyses read the files on disk when there is uncommitted work.
+ *   named by `--notes`, `--out` and `--shortlist`), because the analyses read the files on disk when there is uncommitted work.
  *   A run on an unclean tree neither reads nor stores a build;
  * - the stored results in `.cache/code-health/reports/`, the identity files (`.mailmap`,
  *   `.code-health/identity-decisions.json` and the local ones), `.gitattributes`, and the shallow file: each
@@ -31,7 +31,7 @@ import type { CommandContext } from "./run-cli.ts";
 
 const FORMAT = 1;
 /** The options that choose what to print and not what to compute. `compact` is not one of them: the change report builds a shorter page for it. */
-const OUTPUT_KEYS = ["slots", "notes", "format", "out", "no-cache"];
+const OUTPUT_KEYS = ["candidates", "slots", "notes", "format", "out", "no-cache"];
 
 /** Files whose content changes what an analysis reads, and that are not covered by HEAD when they are untracked or ignored. */
 const WATCHED = [".mailmap", ".code-health/identity-decisions.json", ".code-health/local/mailmap", ".code-health/local/identity-decisions.json", ".gitattributes"];
@@ -112,7 +112,7 @@ function real(path: string): string {
  */
 function isClean(context: CommandContext): boolean {
   const root = context.repo.root;
-  const own = [context.values.notes, context.values.out].flatMap((value) => (typeof value === "string" ? [real(resolve(context.cwd, value))] : []));
+  const own = [context.values.notes, context.values.out, context.values.shortlist].flatMap((value) => (typeof value === "string" ? [real(resolve(context.cwd, value))] : []));
   try {
     const entries = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=normal"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
       .split("\0")

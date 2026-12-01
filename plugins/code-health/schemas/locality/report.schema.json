@@ -105,6 +105,22 @@
         "additionalProperties": false
       }
     },
+    "shortlist": {
+      "description": "Present when the report judges lists chosen from many candidates: for each pool, whether the agent reviewed it and the refs on the page, in page order.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pool", "title", "reviewed", "chosen", "of"],
+        "properties": {
+          "pool": { "type": "string" },
+          "title": { "type": "string" },
+          "reviewed": { "type": "boolean" },
+          "chosen": { "type": "array", "items": { "type": "string" } },
+          "of": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
     "instructions": { "type": "string" }
   },
   "required": ["protocol", "report", "stamp", "data", "slots", "instructions"],

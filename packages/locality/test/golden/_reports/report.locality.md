@@ -93,6 +93,8 @@ _Guidelines order and label the rows and decide nothing. Gain (net distance remo
 
 _Guidelines order and label the rows and decide nothing. Consumer files 8 (locality.highFanIn), ▲ marks a value above it._
 
+> **Notice:** All 10 candidates have a judgement, so nothing was left out to choose them.
+
 ## 1. src/shared/pair
 
 **Candidate 1: src/shared/pair**
@@ -334,10 +336,11 @@ Verdict: do-it. It has few consumers and nothing blocks it. Risk: a missed consu
 ## Limits
 
 - Guidelines order and label results. They are heuristics for investigation and decide nothing.
-- Three tables list candidates by kind: moves (top 15), reviews, splits and inlines (top 10) and scrutinise (top 10). Each says how many rows it leaves out. Move plans and judgements cover the first 10 of the moves, then the reviews and splits. A unit of kind blocked, and a unit of kind move that has blockers, is listed only in the blocked table.
+- Three tables list candidates by kind: moves (top 15), reviews, splits and inlines (top 10) and scrutinise (top 10). Each says how many rows it leaves out. Move plans and judgements cover the shortlisted candidates. A unit of kind blocked, and a unit of kind move that has blockers, is listed only in the blocked table.
 - A move plan is a dry run of the proposed move. The report never applies one.
 - Gain is the net distance a move removes, against the locality.minDistance guideline. It does not say the move is worth its churn.
 - The evidence grade is weak, so history-based evidence is tentative and the structure leads.
+- Candidates with a move plan and a judgement: all 10 candidates.
 
 **Judgement: what limits these results**
 

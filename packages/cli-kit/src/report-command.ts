@@ -12,6 +12,9 @@ import type { Command, CommandContext, CommandOutput, SubcommandHelp } from "./r
 import { cachedBuild } from "./report-build-cache.ts";
 import { readSiblings } from "./report-siblings.ts";
 import { serialise } from "./serialise.ts";
+import { attachShortlist, candidatesDocument, readShortlist, shortlistProblems } from "./report-shortlist.ts";
+import { needsShortlist, shortlistLimit } from "@code-health/report/shortlist";
+import { canonical } from "@code-health/report/json";
 
 /** One kind of report a plugin offers: the word typed after `report`, and the data and slots it builds. */
 export interface ReportKind {
@@ -39,6 +42,9 @@ export interface ReportKind {
 }
 
 const protocolOptions = {
+  candidates: { type: "boolean" },
+  shortlist: { type: "string" },
+  judged: { type: "string" },
   slots: { type: "boolean" },
   notes: { type: "string" },
   format: { type: "string" },
@@ -48,6 +54,9 @@ const protocolOptions = {
 } satisfies OptionSpec;
 
 const protocolOptionHelp: Record<string, string> = {
+  candidates: "print every candidate of the report's judged lists, in metric order, to review before choosing a shortlist",
+  judged: "the most candidates each judged list holds, in place of the report's own number",
+  shortlist: "the shortlist file, { pools: { <pool id>: [refs] } }, chosen after reviewing --candidates; or metric, to take the metric's first few and say on the page they were not reviewed",
   slots: "print the report's data and judgement slots as JSON",
   notes: "the notes file to render: { stamp, notes }, with one entry per slot id",
   format: "html or md. md without --notes is a data-only draft; html needs --notes",
@@ -59,7 +68,10 @@ const protocolOptionHelp: Record<string, string> = {
 const protocolOptionNames = Object.keys(protocolOptions);
 
 /**
- * A plugin's `report` command. Each kind runs in two steps: `--slots` prints JSON (the kind, a stamp, the data and
+ * A plugin's `report` command. A kind that judges some of many candidates (it returns `pools`) runs a step
+ * first: `--candidates` prints every candidate, the agent reviews them and writes a shortlist, and `--slots` and the
+ * render take it with `--shortlist FILE` (or `--shortlist metric`, which the page reports as not reviewed). Then
+ * each kind runs in two steps: `--slots` prints JSON (the kind, a stamp, the data and
  * the slots), and `--notes FILE --format html|md` renders the agent's notes. Rendering exits with 2, naming every
  * problem, when the stamp does not match, a slot has no entry or an empty one, an entry names no slot, or a
  * shape or length is wrong. `--format md` alone prints a draft with the slots marked "not yet written".
@@ -84,21 +96,41 @@ export function reportCommand(kinds: Record<string, ReportKind>): Command {
       const kind = kinds[name];
       if (kind === undefined) throw usageError(`unknown report "${name}"; reports: ${names.join(", ")}`);
       const request = readRequest(context);
-      const own = { ...context, positionals: args };
-      const build = await cachedBuild(own, name, kind.dependsOn === undefined ? undefined : () => kind.dependsOn!(own), async () => kind.build(own));
+      readJudged(context.values.judged);
+      // The candidates are the same whatever the shortlist, so --candidates builds without one.
+      const choice = request.candidates ? undefined : readShortlist(context.values.shortlist, context.cwd);
+      const values = request.candidates ? Object.fromEntries(Object.entries(context.values).filter(([key]) => key !== "shortlist")) : context.values;
+      const own = { ...context, positionals: args, values };
+      attachShortlist(own, choice);
+      const dependsOn =
+        kind.dependsOn === undefined && choice === undefined
+          ? undefined
+          : async () => ({ kind: kind.dependsOn === undefined ? null : await kind.dependsOn(own), shortlist: choice ?? null });
+      const build = await cachedBuild(own, name, dependsOn, async () => kind.build(own));
+      // An empty judged list has nothing to judge or to choose; one that shows every candidate needs no review.
+      const pools = (build.pools ?? []).filter((p) => p.candidates.length > 0);
+      const choosing = pools.filter(needsShortlist);
+      if (request.candidates) return emit(serialise(candidatesDocument(name, context.repo.head, pools)), request, context.cwd);
+      if (choosing.length > 0 && (request.slots || request.notes !== undefined) && choice === undefined) {
+        throw usageError(
+          `the ${name} report judges ${choosing.map((p) => `${p.title.toLowerCase()} (${p.max} of ${p.candidates.length})`).join(" and ")}, chosen from many candidates. ` +
+            "A metric's first few are not a finding: run --candidates, review every candidate, write a shortlist file, and pass it with --shortlist FILE to --slots and to the render (--shortlist metric takes the metric's first few, and the page says they were not reviewed)",
+        );
+      }
+      if (choice !== undefined) {
+        const problems = shortlistProblems(pools, choice);
+        if (problems.length > 0) throw usageError(`the shortlist cannot be used:\n- ${problems.join("\n- ")}`);
+      }
       const report: Report = {
         ...build,
+        limits: [...build.limits, ...pools.map(shortlistLimit)],
         kind: name,
         header: { repo: repoName(context.repo.root), commit: context.repo.head, date: context.repo.headCommitDate.slice(0, 10), configHash: context.config.hash, ...build.header },
-        stamp: makeStamp(name, context.repo.head, context.config.hash, build.inputs),
+        stamp: makeStamp(name, context.repo.head, context.config.hash, pools.length === 0 ? build.inputs : { ...build.inputs, shortlist: JSON.parse(canonical(pools.map((p) => ({ pool: p.id, chosen: p.chosen, reviewed: p.reviewed })))) }),
       };
       try {
         const text = request.slots ? serialise(slotsDocument(report)) : produce(report, request, context.cwd);
-        if (request.out === undefined) return { results: [], text };
-        const file = resolve(context.cwd, request.out);
-        mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(file, text);
-        return { results: [], text: `wrote ${request.out}\n` };
+        return emit(text, request, context.cwd);
       } catch (error) {
         if (error instanceof ReportError) throw usageError(error.message);
         throw error;
@@ -107,7 +139,23 @@ export function reportCommand(kinds: Record<string, ReportKind>): Command {
   };
 }
 
+/** Checks `--judged`: a whole number from 1. `shortlistPool` reads it. */
+function readJudged(value: unknown): void {
+  if (value === undefined) return;
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value)) throw usageError(`--judged must be a whole number from 1, got "${String(value)}"`);
+}
+
+/** Prints the text, or writes it to `--out` and says so. */
+function emit(text: string, request: Request, cwd: string): CommandOutput {
+  if (request.out === undefined) return { results: [], text };
+  const file = resolve(cwd, request.out);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  return { results: [], text: `wrote ${request.out}\n` };
+}
+
 interface Request {
+  candidates: boolean;
   slots: boolean;
   notes: string | undefined;
   format: Format | undefined;
@@ -116,7 +164,7 @@ interface Request {
 }
 
 function readRequest(context: CommandContext): Request {
-  const { slots, notes, format, out, compact } = context.values;
+  const { candidates, slots, notes, format, out, compact } = context.values;
   const text = (value: unknown, option: string): string | undefined => {
     if (value === undefined) return undefined;
     if (typeof value !== "string" || value === "") throw usageError(`--${option} needs a value`);
@@ -124,7 +172,11 @@ function readRequest(context: CommandContext): Request {
   };
   const chosen = text(format, "format");
   if (chosen !== undefined && chosen !== "html" && chosen !== "md") throw usageError(`--format must be html or md, got "${chosen}"`);
-  const request: Request = { slots: slots === true, notes: text(notes, "notes"), format: chosen as Format | undefined, out: text(out, "out"), compact: compact === true };
+  const request: Request = { candidates: candidates === true, slots: slots === true, notes: text(notes, "notes"), format: chosen as Format | undefined, out: text(out, "out"), compact: compact === true };
+  if (request.candidates) {
+    if (request.slots || request.notes !== undefined || request.format !== undefined || request.compact) throw usageError("--candidates prints the candidates and takes no --slots, --notes, --format or --compact");
+    return request;
+  }
   if (request.slots) {
     if (request.notes !== undefined || request.format !== undefined || request.compact) throw usageError("--slots prints the slots and takes no --notes, --format or --compact");
   } else if (request.notes === undefined && request.format !== "md") {

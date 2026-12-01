@@ -13,6 +13,9 @@ export function slotsDocument(report: Report): Record<string, unknown> {
     stamp: report.stamp,
     data: { title: report.title, header: report.header, sections: report.sections, limits: report.limits },
     slots: report.slots,
+    ...(report.pools === undefined || report.pools.length === 0
+      ? {}
+      : { shortlist: report.pools.map((p) => ({ pool: p.id, title: p.title, reviewed: p.reviewed, chosen: p.chosen, of: p.candidates.length })) }),
     instructions: "Write notes.json as { stamp, notes }: copy the stamp unchanged, and give each slot id an entry that follows the slot's shape.",
   });
 }

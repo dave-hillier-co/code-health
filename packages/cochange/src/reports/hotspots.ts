@@ -3,6 +3,8 @@ import { usageError } from "@code-health/cli-kit/errors";
 import { droppedCounts } from "@code-health/cli-kit/dropped-files";
 import { midRankPercentiles } from "@code-health/cli-kit/ranking";
 import type { ReportKind } from "@code-health/cli-kit/report-command";
+import { shortlistPool } from "@code-health/cli-kit/report-shortlist";
+import { shortlistNotice, type Pool } from "@code-health/report/shortlist";
 import type { CommandContext } from "@code-health/cli-kit/run-cli";
 import { excludedCounts, historyWindowText, isoDate } from "@code-health/history/report-header";
 import type { Evidence } from "@code-health/history/evidence";
@@ -30,9 +32,9 @@ import { windowOptions } from "../window-options.ts";
 
 /** Files in the friction list unless `--top` says otherwise. */
 export const DEFAULT_FRICTION = 20;
-/** Friction files whose history is drawn. */
+/** Shortlisted friction files whose history is drawn. */
 const TREND_FILES = 5;
-/** Friction files that get an X-Ray section. */
+/** Shortlisted friction files that get an X-Ray section. */
 const XRAY_FILES = 3;
 /** Functions each X-Ray section lists. */
 const XRAY_ROWS = 8;
@@ -148,7 +150,8 @@ function mapBlocks(rows: readonly HotspotRow[], code: CodeMapFiles, marked: read
   return blocks;
 }
 
-function frictionBlocks(friction: readonly Friction[], shown: readonly Friction[], judged: readonly Friction[], percentile: number, basis: ComplexityBasis, complexityLabel: string, considered: number, judgedGuideline: number, historyPaths: ReadonlySet<string>): Block[] {
+function frictionBlocks(friction: readonly Friction[], shown: readonly Friction[], judged: readonly Friction[], pool: Pool, percentile: number, basis: ComplexityBasis, complexityLabel: string, considered: number, historyPaths: ReadonlySet<string>): Block[] {
+  const xrayIndex = new Map(judged.slice(0, XRAY_FILES).map(({ row }, i) => [row.path, i]));
   const byFunctions = basis === "functions";
   const table = capRows(
     {
@@ -160,7 +163,10 @@ function frictionBlocks(friction: readonly Friction[], shown: readonly Friction[
       emptyText: "No file is on the friction list.",
       rowIds: shown.map(({ row }) => frictionId(row.path)),
       // A file with an X-Ray section links to it, one with only a history row to that row.
-      cellHrefs: shown.map(({ row }, i): Record<string, string> => (i < XRAY_FILES ? { path: pageHref(xrayId(i)) } : historyPaths.has(row.path) ? { path: pageHref(historyId(row.path)) } : {})),
+      cellHrefs: shown.map(({ row }): Record<string, string> => {
+        const xray = xrayIndex.get(row.path);
+        return xray !== undefined ? { path: pageHref(xrayId(xray)) } : historyPaths.has(row.path) ? { path: pageHref(historyId(row.path)) } : {};
+      }),
       columns: [
         { key: "path", label: "File" },
         { key: "revisions", label: "Revisions", align: "right" },
@@ -200,7 +206,7 @@ function frictionBlocks(friction: readonly Friction[], shown: readonly Friction[
     { type: "paragraph", text: `${friction.length} of ${considered} files are in the top ${100 - percentile} percent in change frequency and are complex. ${how} The list is ordered by hotspot score.` },
     { type: "ranked-table", ...table },
   ];
-  if (friction.length > judged.length) blocks.push({ type: "paragraph", text: `The first ${judged.length} files have a judgement (cochange.hotspotJudged is ${judgedGuideline}, a guideline for the length of the page); the other ${friction.length - judged.length} are in the table only.` });
+  blocks.push(shortlistNotice(pool));
   for (const { row } of judged) {
     blocks.push({ type: "judgement", slot: `flag:${row.path}` }, { type: "judgement", slot: `recommend:${row.path}` });
   }
@@ -223,17 +229,17 @@ async function trendOf(context: CommandContext, path: string): Promise<Trend | u
   }
 }
 
-function historyBlocks(trends: readonly (Trend | undefined)[], paths: readonly string[], omitted: number): Block[] {
+function historyBlocks(trends: readonly (Trend | undefined)[], paths: readonly string[], omitted: number, xrayPaths: readonly string[]): Block[] {
   const found = trends.flatMap((t) => (t === undefined ? [] : [t]));
   const blocks: Block[] = [
     {
       type: "ranked-table",
-      caption: "Complexity and size of the first friction files across their history (cochange trend). The direction compares the first sample with the last sample only: worsening is a rise of at least the guideline, improving a fall of at least the guideline, and a fall in the last step does not change it",
+      caption: "Complexity and size of the shortlisted friction files across their history (cochange trend). The direction compares the first sample with the last sample only: worsening is a rise of at least the guideline, improving a fall of at least the guideline, and a fall in the last step does not change it",
       noun: "friction files",
       total: paths.length + omitted,
       emptyText: "No friction file has a history to sample.",
       rowIds: found.map((t) => historyId(t.path)),
-      cellHrefs: found.map((t): Record<string, string> => (paths.indexOf(t.path) < XRAY_FILES ? { path: pageHref(xrayId(paths.indexOf(t.path))) } : {})),
+      cellHrefs: found.map((t): Record<string, string> => (xrayPaths.includes(t.path) ? { path: pageHref(xrayId(xrayPaths.indexOf(t.path))) } : {})),
       columns: [
         { key: "path", label: "File" },
         { key: "revisions", label: "Revisions in history", align: "right" },
@@ -304,9 +310,9 @@ function xrayFunctions(path: string, analyse: SiblingResult, fixes: SiblingResul
     });
 }
 
-function xraySections(shown: readonly Friction[], analyse: SiblingResult | undefined, fixes: SiblingResult | undefined): Section[] {
-  const files = shown.slice(0, XRAY_FILES);
-  if (files.length === 0) return [{ id: "xray", heading: "X-Ray", blocks: [{ type: "notice", level: "notice", text: "No file is on the friction list, so there is no file to X-Ray." }] }];
+function xraySections(judged: readonly Friction[], analyse: SiblingResult | undefined, fixes: SiblingResult | undefined): Section[] {
+  const files = judged.slice(0, XRAY_FILES);
+  if (files.length === 0) return [{ id: "xray", heading: "X-Ray", blocks: [{ type: "notice", level: "notice", text: "No friction file has a judgement, so there is no file to X-Ray." }] }];
   const missing: Block[] = [
     ...(analyse === undefined ? [{ type: "notice" as const, level: "notice" as const, text: xrayRunLines("complexity analyse result", "complexity analyse") }] : []),
     ...(fixes === undefined ? [{ type: "notice" as const, level: "notice" as const, text: xrayRunLines("complexity fixes result", "complexity fixes") }] : []),
@@ -373,13 +379,13 @@ function top(context: CommandContext): number {
 }
 
 export const hotspots: ReportKind = {
-  summary: "Where change and complexity meet: a treemap of the code, the friction list with each file's history, and an X-Ray of the top files, with a judgement of each file",
+  summary: "Where change and complexity meet: a treemap of the code, the friction list with each file's history, and an X-Ray of the shortlisted files, with a judgement of each",
   options: { ...windowOptions, "no-refresh": { type: "boolean" }, top: { type: "string" }, ...noCacheOption },
   optionHelp: {
     since: "analyse history from this date (ISO 8601); needed on a shallow clone",
     until: "analyse history up to this date (ISO 8601, exclusive)",
     "no-refresh": "read the history cache without bringing it up to date",
-    top: `files in the friction list (default ${DEFAULT_FRICTION}); the first cochange.hotspotJudged get judgement slots, the first ${TREND_FILES} a history and the first ${XRAY_FILES} an X-Ray`,
+    top: `files in the friction list table (default ${DEFAULT_FRICTION}); up to cochange.hotspotJudged shortlisted files get judgement slots, the first ${TREND_FILES} of them a history and the first ${XRAY_FILES} an X-Ray`,
     "no-cache": "compute the hotspot ranking again instead of reading the stored one",
   },
   /** The stored complexity results the page reads: the friction list, the X-Ray and the fix figures change when one is stored or replaced. */
@@ -412,9 +418,36 @@ export const hotspots: ReportKind = {
     const fixes = readSiblingResult(root, "complexity", "fixes", head);
     const { all: friction, basis } = frictionOf(rows, percentile, cognitiveAbove(analyse));
     const shown = friction.slice(0, limit);
-    const judged = shown.slice(0, settings.hotspotJudged);
+    // The files with a judgement, a history and an X-Ray are the agent's shortlist from the whole friction list; without a review, the first by hotspot score.
+    const { chosen: judged, pool } = shortlistPool(
+      context,
+      {
+        id: "judged",
+        title: "Friction files with a judgement",
+        order: "hotspot score (change frequency weighted by complexity), highest first",
+        command: "cochange hotspots --limit all",
+        max: settings.hotspotJudged,
+        task:
+          "Shortlist the files where change effort is real and ongoing in code that is hard to change: many revisions spread over the window and recent, by several changes rather than one, in code whose complexity a reader pays for. Leave out generated, data, fixture, configuration and lockfile-like files, files whose revisions come from one mechanical change (a rename, a format, a bulk edit), files being retired or replaced, and files that are long but simple.",
+        ref: (f) => f.row.path,
+        label: (f) => f.row.path,
+        values: ({ row, frequencyPercentile, complexityPercentile, functionsAbove }) => ({
+          revisions: row.frequency,
+          frequencyPercentile,
+          complexity: row.complexity,
+          complexityPercentile,
+          functionsAbove,
+          lastChanged: isoDate(row.lastChanged),
+          landedChanges: row.landedChanges,
+          fixes: row.fixes,
+          fixShare: row.fixShare === null ? null : percentOf(row.fixShare),
+          flag: row.recommendation,
+        }),
+      },
+      friction,
+    );
 
-    const trendPaths = shown.slice(0, TREND_FILES).map((f) => f.row.path);
+    const trendPaths = judged.slice(0, TREND_FILES).map((f) => f.row.path);
     const trends = await Promise.all(trendPaths.map((path) => trendOf(context, path)));
     const complexityLabel = extra.complexitySource === "complexity-report" ? "Complexity (complexity files)" : "Complexity (indentation)";
 
@@ -431,11 +464,11 @@ export const hotspots: ReportKind = {
           friction.length === 0
             ? [{ type: "notice", level: "notice", text: basis === "functions" ? `No file in the top ${100 - percentile} percent of change frequency among the ${rows.length} files ranked has a function above the cognitive guideline.` : `No file is in the top ${100 - percentile} percent of both change frequency and complexity among the ${rows.length} files ranked.` }]
             : [
-                ...frictionBlocks(friction, shown, judged, percentile, basis, complexityLabel, rows.length, settings.hotspotJudged, new Set(trends.flatMap((t) => (t === undefined ? [] : [t.path])))),
+                ...frictionBlocks(friction, shown, judged, pool, percentile, basis, complexityLabel, rows.length, new Set(trends.flatMap((t) => (t === undefined ? [] : [t.path])))),
               ],
       },
-      { id: "history", heading: "History of the top files", blocks: trendPaths.length === 0 ? [{ type: "notice", level: "notice", text: "There is no friction file to draw." }] : historyBlocks(trends, trendPaths, Math.max(0, shown.length - trendPaths.length)) },
-      ...xraySections(shown, analyse, fixes),
+      { id: "history", heading: "History of the shortlisted files", blocks: trendPaths.length === 0 ? [{ type: "notice", level: "notice", text: "No friction file has a judgement, so there is no history to draw." }] : historyBlocks(trends, trendPaths, Math.max(0, judged.length - trendPaths.length), judged.slice(0, XRAY_FILES).map((f) => f.row.path)) },
+      ...xraySections(judged, analyse, fixes),
     ];
 
     return dropEmptySlots({
@@ -458,7 +491,7 @@ export const hotspots: ReportKind = {
         basis === "functions"
           ? `The friction list is the files at or above the ${percentile}th percentile of change frequency (cochange.hotspotPercentile) that have a function above the cognitive complexity guideline (from the stored \`complexity analyse\` result). A percentile is a rank among the ${rows.length} files ranked, so it moves when files are added.`
           : `The friction list is the files at or above the ${percentile}th percentile (cochange.hotspotPercentile) of both change frequency and complexity, because no stored \`complexity analyse\` result covers this commit; run \`complexity analyse\` and this report again to list files with a function above the cognitive guideline instead. A percentile is a rank among the ${rows.length} files ranked, so it moves when files are added.`,
-        `The friction list shows ${shown.length} of ${friction.length} files; the judgement covers the first ${judged.length} (cochange.hotspotJudged), the history table covers the first ${Math.min(TREND_FILES, shown.length)} (sparklines of the first ${Math.min(SPARKLINES, shown.length)}) and the X-Ray the first ${Math.min(XRAY_FILES, shown.length)}.`,
+        `The friction list table shows ${shown.length} of ${friction.length} files by hotspot score. The judgements cover the ${judged.length} shortlisted files (at most cochange.hotspotJudged), the history table the first ${Math.min(TREND_FILES, judged.length)} of them (sparklines of the first ${Math.min(SPARKLINES, judged.length)}) and the X-Ray the first ${Math.min(XRAY_FILES, judged.length)}.`,
         extra.complexitySource === "indentation" ? "The Complexity column is the file's indentation complexity computed by this report; \`complexity files\` stores the same figure for this commit." : "The Complexity column is the file's indentation complexity from the stored \`complexity files\` result.",
         "Revisions count every commit that touched the file in the window. Landed changes count the merged changes (a pull request, or a commit on the main line) that touched it, so they are fewer than revisions when a change has several commits; the fix share is fixes landed divided by landed changes. A fix is a count of commit messages, not of defects, and fixes in review are fix-like commits made on a branch before it merged.",
         ...(evidence.grade === "weak" ? ["The evidence grade is weak, so history-based results are tentative and static signals should lead."] : []),
@@ -467,6 +500,7 @@ export const hotspots: ReportKind = {
         ...(analyse === undefined || fixes === undefined ? ["The X-Ray reads the complexity plugin's stored results and never computes them; a missing one is named in the section."] : []),
       ],
       slots: slots(judged),
+      pools: [pool],
     });
   },
 };

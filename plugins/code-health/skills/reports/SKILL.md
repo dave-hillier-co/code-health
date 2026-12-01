@@ -1,6 +1,6 @@
 ---
 name: reports
-description: Use when the user wants every code health report at once, a full report set, a complete health check or audit of the whole repository written up as pages, or "all the reports" to read or share, rather than one answer or one tool's page. Stores the results the reports read in the right order, renders each tool's pages (overview, hotspots, coupling, knowledge, structure, locality, complexity and locality trends, an X-Ray of the top hotspot and, on a branch, the change summary), writes the judgement slots of each, and leaves an index. For a single report, or a question one tool answers, use that tool's skill.
+description: Use when the user wants every code health report at once, a full report set, a complete health check or audit of the whole repository written up as pages, or "all the reports" to read or share, rather than one answer or one tool's page. Stores the results the reports read in the right order, reviews every candidate before shortlisting what each page judges, renders each tool's pages (overview, hotspots, coupling, knowledge, structure, locality, complexity and locality trends, an X-Ray of the top hotspot and, on a branch, the change summary), writes the judgement slots of each, and leaves an index. For a single report, or a question one tool answers, use that tool's skill.
 argument-hint: "[page...] [--skip page...] [--md] [--out DIR] [BASE]"
 allowed-tools:
   - Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs *)
@@ -71,28 +71,36 @@ The default set, in the order to write it. Write the overview last, so its first
 | locality | `locality.mjs report locality` | dry-run move plans only; it never moves anything |
 | locality-trends | `locality.mjs report trends` | |
 | complexity-trends | `complexity.mjs report trends` | |
-| hotspots | `cochange.mjs report hotspots` | the most slots; one judgement per top file |
+| hotspots | `cochange.mjs report hotspots` | the largest pool to review; one judgement per shortlisted file |
 | coupling | `cochange.mjs report coupling` | |
 | knowledge | `cochange.mjs report knowledge` | fills the blame cache, so the first run is slow |
-| xray | `complexity.mjs report xray <file>` | the first file of the hotspots friction list that has a measured function |
+| xray | `complexity.mjs report xray <file>` | the first file of your hotspots shortlist that has a measured function |
 | change | `cochange.mjs report change <base>..HEAD` | only on a branch with commits ahead of its base; see below |
 | overview | `cochange.mjs report overview` | last |
 
-Leave out what the user excludes, and add only what they ask for. For each page, with `<dir>` the output folder and `<name>` the page's name from the table:
+Leave out what the user excludes, and add only what they ask for. For each page, with `<dir>` the output folder and `<name>` the page's name from the table, first see whether it has a list to choose:
 
 ```
-node ${CLAUDE_PLUGIN_ROOT}/dist/<tool>.mjs report <kind> [args] --slots --out <dir>/<name>.slots.json
+node ${CLAUDE_PLUGIN_ROOT}/dist/<tool>.mjs report <kind> [args] --candidates --out <dir>/<name>.candidates.json
+```
+
+A page whose `pools` is empty has nothing to choose: go to `--slots` without `--shortlist`. Otherwise **review before you list.** Hotspots, locality, structure and coupling each judge a few of what can be hundreds of candidates, and the metric order they come in is where to look, not what matters. Follow step 0 of reports.md for each pool: rule out the noise the facts show, read the code of the rest, and keep up to `max` worth a judgement, in your order. This is most of the work of the whole set, and the point of it: a page that judges the metric's first ten tells the reader nothing the CLI did not. Write `<dir>/<name>.shortlist.json` and pass `--shortlist <dir>/<name>.shortlist.json` to `--slots` and to the render. Do not use `--shortlist metric` unless the user asks for an unreviewed draft, and then say so in the index.
+
+```
+node ${CLAUDE_PLUGIN_ROOT}/dist/<tool>.mjs report <kind> [args] [--shortlist <file>] --slots --out <dir>/<name>.slots.json
 ```
 
 Read `<dir>/<name>.slots.json`: `slots` first, then `data.header` (the evidence grade, the history window and the exclusions) and `data.limits`, then the sections the slots are about. Some slots files are large, so read the parts you need rather than all of it. Write `<dir>/<name>.notes.json` as reports.md says, then render:
 
 ```
-node ${CLAUDE_PLUGIN_ROOT}/dist/<tool>.mjs report <kind> [args] --notes <dir>/<name>.notes.json --format html --out <dir>/<name>.html
+node ${CLAUDE_PLUGIN_ROOT}/dist/<tool>.mjs report <kind> [args] [--shortlist <file>] --notes <dir>/<name>.notes.json --format html --out <dir>/<name>.html
 ```
 
-Add `--format md --out <dir>/<name>.md` as a second render when the user wants Markdown. Pass the same arguments to `--slots` and to the render, or the stamp will not match.
+Add `--format md --out <dir>/<name>.md` as a second render when the user wants Markdown. Pass the same arguments, the same `--shortlist` and the same `--judged` to `--slots` and to the render, or the stamp will not match.
 
-**The X-Ray.** Take the file from the hotspots slots file: the first friction-list file the complexity data measures. If the friction list is empty, or `complexity xray` says the file has no measured function, try the next, and leave the X-Ray out after three, saying why.
+**One review, several pages.** The pools overlap: a hotspot is often a locality candidate or in a cycle. Review a file once and carry what you found to every pool it appears in, so the shortlists agree with each other, or differ for a reason the page's view gives.
+
+**The X-Ray.** Take the file from your hotspots shortlist: the first shortlisted file the complexity data measures. If the shortlist is empty, or `complexity xray` says the file has no measured function, try the next, and leave the X-Ray out after three, saying why.
 
 **The change page.** Write it only when the user asks about a branch, or HEAD is on a branch other than the default one with commits ahead of it. Find the base with `git merge-base HEAD <default branch>` and pass it as `<base>..HEAD`. Before `--slots`, store the evidence the page reads, in the output folder:
 
@@ -113,7 +121,7 @@ Each page is judged on its own data, by the rules in reports.md: cite only value
 
 ## The index
 
-Write `<dir>/index.md`: one line per page with a link to its HTML file and what the page covers, the overview first; then each page you left out, with why; then each stored result that failed in step 1, with its error. The index holds no numbers and no judgement of its own: those are on the pages.
+Write `<dir>/index.md`: one line per page with a link to its HTML file and what the page covers, the overview first; then, for each page with a shortlist, how many candidates you reviewed and how many you kept (the counts the page shows); then each page you left out, with why; then each stored result that failed in step 1, with its error. The index holds no numbers and no judgement of its own: those are on the pages.
 
 ## Reporting
 

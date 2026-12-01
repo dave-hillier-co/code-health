@@ -1,6 +1,8 @@
 import { builtinOmissions } from "@code-health/cli-kit/builtin-excludes";
 import { droppedCounts } from "@code-health/cli-kit/dropped-files";
 import type { ReportKind } from "@code-health/cli-kit/report-command";
+import { shortlistPool } from "@code-health/cli-kit/report-shortlist";
+import { shortlistNotice } from "@code-health/report/shortlist";
 import type { CommandContext } from "@code-health/cli-kit/run-cli";
 import type { Block } from "@code-health/report/block";
 import type { MatrixGroup } from "@code-health/report/components/matrix";
@@ -39,7 +41,7 @@ const TOP_BELOW_FLOOR = 10;
 const FEW_PAIRS = 5;
 /** How far under the support floor "just below" reaches, in shared changes. */
 const BELOW_FLOOR_REACH = 2;
-/** The pairs that get a judgement slot. */
+/** The most pairs that get a judgement slot: the agent's shortlist of the production pairs. */
 const JUDGED_PAIRS = 5;
 const MEMBERS_SHOWN = 4;
 const MATRIX_LABEL = 30;
@@ -548,7 +550,7 @@ function limitsOf(evidence: Evidence, settings: { minSupport: number; tolerance:
 }
 
 export const coupling: ReportKind = {
-  summary: "A matrix of the co-change between components, grouped by tree, then a matrix of the clustered files, coupled pairs with their trend, sum of coupling per file, clusters and hidden coupling, with a judgement of each top pair",
+  summary: "A matrix of the co-change between components, grouped by tree, then a matrix of the clustered files, coupled pairs with their trend, sum of coupling per file, clusters and hidden coupling, with a judgement of each shortlisted pair",
   options: { ...windowOptions, "no-refresh": { type: "boolean" }, ...noCacheOption },
   optionHelp: {
     since: "analyse history from this date (ISO 8601); needed on a shallow clone",
@@ -574,7 +576,32 @@ export const coupling: ReportKind = {
     const production = classified.filter((c) => c.reason === null).map((c) => c.row);
     const expected = classified.filter((c) => c.reason !== null);
     const sums = sumsOf(production);
-    const judged = production.slice(0, JUDGED_PAIRS);
+    // The judged pairs are the agent's shortlist from every production pair; without a review, the first by degree.
+    const { chosen: judged, pool } = shortlistPool(
+      context,
+      {
+        id: "pairs",
+        title: "Coupled pairs with a judgement",
+        order: "degree, then shared changes, then path, with pairs under the degree guideline last",
+        command: "cochange coupling --limit all",
+        max: JUDGED_PAIRS,
+        task:
+          "Shortlist the pairs whose co-change says something about the design: files that keep changing together across many separate changes, far apart in the tree or with no import between them, and still coupled recently. Leave out pairs carried by one bulk change, a shared registry or list everyone appends to, generated or data files, and pairs that only reflect a file and its obvious sibling.",
+        ref: pairRef,
+        label: (row) => `${row.path} and ${row.with}`,
+        values: (row) => ({
+          degree: row.degree,
+          support: row.support,
+          confidence: row.confidence,
+          reverseConfidence: row.reverseConfidence,
+          distance: row.distance,
+          trend: row.trend,
+          previousDegree: row.previousDegree,
+          findings: row.findings.join(", ") || null,
+        }),
+      },
+      production,
+    );
     const excluded = excludedCounts(extra.filtersApplied, droppedCounts(), builtinOmissions(), { leftOutOf: "the rankings", oversizedNote: "counted on neither side of any ratio" });
     const inputs = pairOutput.inputs as { minSupport: number };
     const withTrend = trendOf(previous);
@@ -582,13 +609,15 @@ export const coupling: ReportKind = {
     const components = await componentCoupling(context, inputs.minSupport);
     const below = thin ? await pairsBelowFloor(context, inputs.minSupport) : [];
 
-    const tie = tieNotice(production, JUDGED_PAIRS);
+    // A tie at the cut matters only when the metric chose the judged pairs.
+    const tie = pool.reviewed ? null : tieNotice(production, JUDGED_PAIRS);
     const pairsHeading: Block[] = [
       ...(thin ? thinBlocks(rows.length, inputs.minSupport, below) : []),
       ...(rows.length === 0
         ? []
         : [
             ...pairsSection(production, rows.length, guideline, withTrend, new Set(sums.slice(0, TOP_FILES).map((s) => s.file))),
+            ...(production.length === 0 ? [] : [shortlistNotice(pool)]),
             ...(tie === null ? [] : [tie]),
             ...judged.map((_, i): Block => ({ type: "judgement", slot: `pair-${i + 1}` })),
             ...expectedSection(expected, guideline),
@@ -623,6 +652,7 @@ export const coupling: ReportKind = {
       ],
       limits: limitsOf(evidence, { minSupport: inputs.minSupport, tolerance: settings.couplingTrendTolerance }, previous, hidden.read === null),
       slots: slots(judged),
+      pools: [pool],
     });
   },
 };

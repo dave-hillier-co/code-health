@@ -8,7 +8,7 @@ import { GOLDEN_CONFIG_HASH } from "@code-health/fixtures/cli-testing";
 import type { GitFixture } from "@code-health/fixtures/git-fixture";
 import { couplingTrendHistory } from "./support/coupling-trend-scenarios.ts";
 import { GOLDEN_DIR } from "./support/golden.ts";
-import { runCochange } from "./support/run.ts";
+import { metricShortlist, runCochange } from "./support/run.ts";
 
 const Ajv2020 = Ajv2020Module.default;
 const schema = JSON.parse(readFileSync(join(GOLDEN_DIR, "..", "..", "..", "..", "plugins", "code-health", "schemas", "cochange", "report.schema.json"), "utf8"));
@@ -29,7 +29,7 @@ afterEach(() => {
   rmSync(join(repo.path, "code-health.json"), { force: true });
 });
 
-const run = (...args: string[]) => runCochange(repo.path, ["report", "coupling", ...args]);
+const run = (...args: string[]) => runCochange(repo.path, ["report", "coupling", ...metricShortlist(args)]);
 const slots = async () => JSON.parse((await run("--slots")).stdout);
 const masked = (text: string, config: string) => text.replaceAll(config, GOLDEN_CONFIG_HASH);
 
@@ -271,7 +271,7 @@ test("a changed window or config makes the old notes stale", async () => {
 
 test("html without notes and --slots with --notes are usage errors", async () => {
   const usage = async (args: string[], expected: string) => {
-    const { code, stderr } = await runCochange(repo.path, ["report", ...args]);
+    const { code, stderr } = await runCochange(repo.path, ["report", ...metricShortlist(args)]);
     expect(code).toBe(ExitCode.Usage);
     expect(stderr).toContain(expected);
   };
@@ -280,12 +280,44 @@ test("html without notes and --slots with --notes are usage errors", async () =>
 });
 
 test("a repository with no pair at the support floor says so and still renders", async () => {
-  const { stdout } = await runCochange(repo.path, ["report", "coupling", "--slots", "--since", "2025-12-01"]);
+  const { stdout } = await runCochange(repo.path, ["report", "coupling", "--slots", "--since", "2025-12-01", "--shortlist", "metric"]);
   const document = JSON.parse(stdout);
   expect(document.slots.map((s: { id: string }) => s.id)).toEqual(["summary", "limits"]);
   const notes = writeNotes("notes-empty.json", fullNotes(document));
-  const md = await runCochange(repo.path, ["report", "coupling", "--since", "2025-12-01", "--notes", notes, "--format", "md"]);
+  const md = await runCochange(repo.path, ["report", "coupling", "--since", "2025-12-01", "--notes", notes, "--format", "md", "--shortlist", "metric"]);
   expect(md.code).toBe(ExitCode.Success);
   expect(md.stdout).toContain("0 pairs reach the support floor of 5 shared changes");
   expect(md.stdout).toContain("The floor was not lowered");
+});
+
+test("with more pairs than it judges (--judged 1), a reviewed shortlist chooses the judged pairs in its order, and the page says it was reviewed", async () => {
+  const candidates = JSON.parse((await runCochange(repo.path, ["report", "coupling", "--candidates", "--judged", "1"])).stdout);
+  const pool = candidates.pools.find((p: { id: string }) => p.id === "pairs");
+  expect(pool.total).toBeGreaterThan(1);
+  const refs: string[] = pool.candidates.map((c: { ref: string }) => c.ref);
+  expect(refs[0]).toContain(" <-> ");
+  expect(pool.max).toBe(1);
+  const chosen = [refs[refs.length - 1]!];
+  const shortlist = writeNotes("shortlist-coupling.json", { pools: { pairs: chosen } });
+  const document = JSON.parse((await run("--slots", "--shortlist", shortlist, "--judged", "1")).stdout);
+  const pairSlots = document.slots.filter((s: { id: string }) => s.id.startsWith("pair-"));
+  expect(pairSlots.map((s: { about: { ref: string } }) => s.about.ref)).toEqual(chosen);
+  const md = (await run("--notes", writeNotes("notes-coupling-shortlist.json", fullNotes(document)), "--format", "md", "--shortlist", shortlist, "--judged", "1")).stdout;
+  expect(md).toContain(`Shortlisted after a review of all ${refs.length} candidates`);
+  expect(md).not.toContain("Not reviewed");
+});
+
+test("a report whose judged list shows every pair needs no shortlist and says all have a judgement", async () => {
+  const document = JSON.parse((await runCochange(repo.path, ["report", "coupling", "--slots"])).stdout);
+  expect(document.slots.filter((s: { id: string }) => s.id.startsWith("pair-")).length).toBeGreaterThan(0);
+  const candidates = JSON.parse((await runCochange(repo.path, ["report", "coupling", "--candidates"])).stdout);
+  expect(candidates.pools).toEqual([]);
+});
+
+test("an empty shortlist judges no pair and says none was shortlisted", async () => {
+  const shortlist = writeNotes("shortlist-coupling-empty.json", { pools: { pairs: [] } });
+  const document = JSON.parse((await run("--slots", "--shortlist", shortlist, "--judged", "1")).stdout);
+  expect(document.slots.some((s: { id: string }) => s.id.startsWith("pair-"))).toBe(false);
+  const md = (await run("--notes", writeNotes("notes-coupling-empty.json", fullNotes(document)), "--format", "md", "--shortlist", shortlist, "--judged", "1")).stdout;
+  expect(md).toContain("none was shortlisted");
 });
