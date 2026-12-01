@@ -1,6 +1,7 @@
 ---
 name: change-risk
 description: Assesses a branch, merge request or pull request before it is reviewed or merged, and says how it should be reviewed. Use when someone asks "how risky is this change", "what should the reviewer look at", "who should review this", "is this ready for review", or wants a pre-flight check of their own branch before asking for review. It shows how much of the codebase the change puts at risk, files that usually change with the touched files and are missing, and how well placed the author is in that code, then recommends completing, splitting, testing or routing review. History only. It never gates a merge.
+argument-hint: "[BASE[..HEAD]]"
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs *)
 ---
 
@@ -9,6 +10,10 @@ allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs *)
 Review effort is usually spread evenly, or by size. Neither matches where merges go wrong. A ten-line change to a hotspot, by someone who has never touched it, missing the file that always changes with it, deserves more attention than five hundred lines in code the author wrote last month. The CLI computes every factor from the repository's own history and shows it. You judge what to do about it. The level, when there is one, is advice for review and never a gate.
 
 All commands run as `node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs risk <command>`. Output is JSON when piped. It refreshes the history cache first, and the blame cache for the touched files when placement will be computed. A first run on a large repository takes a long time, and while another command is filling the blame cache this one waits and prints the holder on stderr; `--no-refresh` reuses the caches as they are. `risk` exits 0 whatever the level, and non-zero only for a usage or environment error.
+
+## Arguments
+
+Invoked as `/code-health:change-risk <arguments>`, what follows the name arrives as `ARGUMENTS`. A range or a base: assess that change, passing it to `risk` and `report change`. Nothing: the branch that is checked out against the main branch. Words that are none of these are the user's request in their own terms.
 
 ## Rules
 

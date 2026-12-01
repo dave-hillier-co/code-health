@@ -1,6 +1,7 @@
 ---
 name: reports
 description: Use when the user wants every code health report at once, a full report set, a complete health check or audit of the whole repository written up as pages, or "all the reports" to read or share, rather than one answer or one tool's page. Stores the results the reports read in the right order, renders each tool's pages (overview, hotspots, coupling, knowledge, structure, locality, complexity and locality trends, an X-Ray of the top hotspot and, on a branch, the change summary), writes the judgement slots of each, and leaves an index. For a single report, or a question one tool answers, use that tool's skill.
+argument-hint: "[page...] [--skip page...] [--md] [--out DIR] [BASE]"
 allowed-tools:
   - Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs *)
   - Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/complexity.mjs *)
@@ -22,6 +23,10 @@ node ${CLAUDE_PLUGIN_ROOT}/dist/locality.mjs
 ```
 
 Each page follows [references/reports.md](references/reports.md): `--slots`, read the data, write notes.json, render. Read that first. What follows is only what running all of them together adds.
+
+## Arguments
+
+Invoked as `/code-health:reports <arguments>`, what follows the name arrives as `ARGUMENTS`. Page names (as in the Step 2 table: `structure`, `locality`, `locality-trends`, `complexity-trends`, `hotspots`, `coupling`, `knowledge`, `xray`, `change`, `overview`): write only those, plus what they read. `--skip`: leave those out. `--md`: render Markdown beside HTML. `--out DIR`: write there instead, which must be outside the repository or ignored by git. A revision: the base of the change page. Nothing: the default set. Words that are none of these are the user's request in their own terms.
 
 ## Before you start
 
@@ -64,12 +69,12 @@ The default set, in the order to write it. Write the overview last, so its first
 |---|---|---|
 | structure | `structure.mjs report structure` | |
 | locality | `locality.mjs report locality` | dry-run move plans only; it never moves anything |
-| locality trends | `locality.mjs report trends` | |
-| complexity trends | `complexity.mjs report trends` | |
+| locality-trends | `locality.mjs report trends` | |
+| complexity-trends | `complexity.mjs report trends` | |
 | hotspots | `cochange.mjs report hotspots` | the most slots; one judgement per top file |
 | coupling | `cochange.mjs report coupling` | |
 | knowledge | `cochange.mjs report knowledge` | fills the blame cache, so the first run is slow |
-| X-Ray | `complexity.mjs report xray <file>` | the first file of the hotspots friction list that has a measured function |
+| xray | `complexity.mjs report xray <file>` | the first file of the hotspots friction list that has a measured function |
 | change | `cochange.mjs report change <base>..HEAD` | only on a branch with commits ahead of its base; see below |
 | overview | `cochange.mjs report overview` | last |
 

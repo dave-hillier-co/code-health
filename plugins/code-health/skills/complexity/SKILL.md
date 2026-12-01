@@ -1,6 +1,7 @@
 ---
 name: complexity
 description: Use when code is hard to understand or follow, a function is too complex, deeply nested or confusing, the user asks what to simplify or where the complexity is, wants cognitive or cyclomatic complexity measured, a bumpy road or tangled function reduced, a refactor of a complicated function planned, shallow modules or pass-through wrapper functions found, a complexity check added to CI or pre-commit, or a function about to be changed. Finds the functions that are hardest to understand, explains where each one's complexity comes from, and guides simplifications that make the code easier to read without scattering it into shallow helpers.
+argument-hint: "[path | path#Function]"
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/complexity.mjs *)
 ---
 
@@ -11,6 +12,10 @@ simplify, how, and when to leave code alone. The CLI never edits code. You do, o
 
 Run the CLI as `node ${CLAUDE_PLUGIN_ROOT}/dist/complexity.mjs <command> --json`. Output is JSON when stdout is not a terminal,
 and `--limit` (default 20) and `--fields` keep it small. Never ask for a whole repository when the top ten answer the question.
+
+## Arguments
+
+Invoked as `/code-health:complexity <arguments>`, what follows the name arrives as `ARGUMENTS`. A file or folder: limit `analyse` to it. A function id (`path#Name`, as `analyse` prints it): go straight to `explain` on it. Nothing: find the functions that matter across the repository. Words that are none of these are the user's request in their own terms.
 
 ## Principles
 

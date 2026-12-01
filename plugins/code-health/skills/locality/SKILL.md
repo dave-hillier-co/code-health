@@ -1,6 +1,7 @@
 ---
 name: locality
 description: Use when code is hard to follow because it lives far from the code that uses it, before tidying or reorganising folders, when a utils, helpers or common folder has grown, when a change means opening many distant files, or when asked whether a helper, wrapper, barrel file or shared module is worth keeping, moving, inlining or splitting. Finds TypeScript, JavaScript, C#, C++, Python, Java, Kotlin, Go and Rust code far from its consumers, recommends a remedy for each unit, and guides the agent through the moves and inlines one commit at a time.
+argument-hint: "[path...]"
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/locality.mjs *)
 ---
 
@@ -9,6 +10,10 @@ allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/locality.mjs *)
 Distant code costs every reader a hop, and an agent pays for each hop in files opened and tokens read. This skill finds code that sits far from its consumers and decides, with evidence, whether to move it closer, inline it, split it, or leave it. It never creates helpers or abstractions.
 
 The CLI computes facts and default recommendations. You supply judgement, make the edits, and record every override with its reason.
+
+## Arguments
+
+Invoked as `/code-health:locality <arguments>`, what follows the name arrives as `ARGUMENTS`. Paths: pass them to `analyse`, which limits the rows to units under them; a single file is a unit to read and decide on. Nothing: analyse the whole repository. Words that are none of these are the user's request in their own terms.
 
 ## Run the analyser
 

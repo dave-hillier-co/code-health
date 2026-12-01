@@ -1,6 +1,7 @@
 ---
 name: structure
 description: Use when modules import each other in a cycle, when a dependency points from stable code towards code that changes often, when asked how to break, invert or untangle a dependency between folders, packages or components, when deciding why a change to one module keeps forcing a change in another, or when asked how a codebase already keeps its modules apart (events, injection, interfaces, callbacks) before adding more. Finds import cycles with minimal breaking sets and dependencies against stability, inventories the decoupling mechanisms already in use, builds an evidence pack for each problem dependency, and guides the agent from the evidence to the least machinery that works, asking before introducing any new mechanism.
+argument-hint: "[path | FROM->TO]"
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/structure.mjs *)
 ---
 
@@ -9,6 +10,10 @@ allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/structure.mjs *)
 A dependency is expensive when changing one side forces a change in the other. This skill finds the dependencies that cost the most (import cycles, and dependencies pointing from stable code towards volatile code), gathers the facts about each, and reasons from them to a remedy. The CLI reports facts and never edits. You choose the remedy, say why, and make each break its own commit.
 
 The evidence outranks convention. Change evidence (what actually changed together) outranks structure (what imports what).
+
+## Arguments
+
+Invoked as `/code-health:structure <arguments>`, what follows the name arrives as `ARGUMENTS`. `FROM->TO`: build the evidence pack for that dependency with `evidence`. A path: limit the findings you present to it. Nothing: start with `cycles` and `stability`. Words that are none of these are the user's request in their own terms.
 
 ## Run the CLI
 

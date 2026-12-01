@@ -27,6 +27,9 @@ export function codexMarkdown(text, tool) {
 
 export function codexInstructions(text, skill = "cochange", tool = "cochange") {
   text = replaceOnce(text, /^allowed-tools:.*\n/m, "");
+  // Slash command arguments are Claude Code's; Codex invokes a skill by name with the request as its prompt.
+  text = replaceOnce(text, /^argument-hint:.*\n/m, "");
+  text = replaceOnce(text, /\n## Arguments\n[\s\S]*?(?=\n## )/, "");
   if (skill === "cochange") {
     text = replaceOnce(text, /`\$\{CLAUDE_PLUGIN_ROOT\}` is replaced[^\n]*?Commands refresh/, "Commands refresh");
     text = replaceOnce(text, /To ask how often agents finish a coupled change,[^\n]*/, transcriptLimit);

@@ -1,6 +1,7 @@
 ---
 name: identities
 description: Builds a reviewed .mailmap that maps the many names and emails people commit under to one identity each, and marks bots, services and agent commits. Use when someone mentions a mailmap, duplicate or split authors, a wrong contributor list or shortlog, or one person counted twice. Also use when `cochange identities check` reports unmapped or conflicting identities, as the abandonment analysis does before it trusts a count of people. It uses git history only and never looks anyone up elsewhere.
+argument-hint: "[check]"
 allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs *)
 ---
 
@@ -9,6 +10,10 @@ allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs *)
 Every analysis that counts people depends on one person being one identity. A person with a work and a personal email looks like two half-time contributors, and their leaving looks like a smaller loss than it is. The CLI computes the evidence. You judge it. The user confirms what the evidence cannot settle.
 
 All commands run as `node ${CLAUDE_PLUGIN_ROOT}/dist/cochange.mjs identities <command>`. Output is JSON when piped. Lists stop at 20 rows: pass `--limit all` when you need the rest.
+
+## Arguments
+
+Invoked as `/code-health:identities <arguments>`, what follows the name arrives as `ARGUMENTS`. `check`: run step 1 only and report the result. Nothing: the whole workflow. Words that are none of these are the user's request in their own terms.
 
 ## Rules
 

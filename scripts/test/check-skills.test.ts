@@ -18,6 +18,7 @@ const good = (plugin: string, skill: string) =>
     "---",
     `name: ${skill}`,
     "description: Use before refactoring, to see what usually changes together.",
+    'argument-hint: "[file...]"',
     `allowed-tools: ${allowedToolFor(plugin)}`,
     "---",
     "",
@@ -55,6 +56,16 @@ test("a skill that runs several of the plugin's CLIs lists each once", () => {
   expect(checkSkills(root).problems).toEqual([]);
   skill("p", "twice", good("p", "twice").replace(/allowed-tools: .*/, `allowed-tools:\n  - ${allowedToolFor("p")}\n  - ${allowedToolFor("p")}`));
   expect(checkSkills(root).problems).toEqual([expect.stringContaining("twice/SKILL.md: allowed-tools must list only the plugin's CLIs, each once")]);
+});
+
+test("a missing, long or multi-line argument hint is reported", () => {
+  skill("p", "none", good("p", "none").replace(/argument-hint: .*\n/, ""));
+  skill("p", "long", good("p", "long").replace(/argument-hint: .*/, `argument-hint: "${"x".repeat(81)}"`));
+  const problems = checkSkills(root).problems;
+  expect(problems).toEqual([
+    expect.stringContaining("long/SKILL.md: argument-hint is one line of at most 80"),
+    expect.stringContaining("none/SKILL.md: argument-hint is required"),
+  ]);
 });
 
 test("SKILL.md over 500 lines is reported", () => {
